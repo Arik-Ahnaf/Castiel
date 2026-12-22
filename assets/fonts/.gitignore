@@ -1,0 +1,4 @@
+# Lovelo's license does not clearly allow redistribution. Drop the font here
+# for local use, but never commit it. See PACKAGING.md, "Open Decisions".
+*
+!.gitignore

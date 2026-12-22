@@ -18,3 +18,9 @@
 - **Files:** AGENTS.md, BUILD.md, PACKAGING.md, TRACKER.md
 - **Verified:** Documentation only; build and packaging commands not run. Crate versions and the egui-winit dependency on winit 0.30 checked on crates.io.
 - **Limitations:** Open decisions are listed in PACKAGING.md: Windows installer tool, update signature scheme, Windows code signing, Lovelo font distribution, and minimum Windows version.
+
+## 2026-12-22 16:37 +06 — Editor and settings UI
+- **What:** Created the egui app with the editor page, the settings window, reusable components, and pastel and dark themes. The palette from the design is in `themes/palette.json`, and theme files map roles to it. Layers can be selected, moved, resized, rotated, reordered, hidden, locked, duplicated, and deleted in memory.
+- **Files:** src/, src/components/, src/editor/, src/settings.rs, themes/, assets/icons/, tests/screens.rs
+- **Verified:** `cargo test`, clippy, and fmt pass. The empty editor, text editor, minimized layers, and settings screens were compared with the design through figcraft. The app was launched on Arch with KDE Wayland; not run on Windows.
+- **Limitations:** Loading images, export, copy, crop, replace image, undo, snapping, browse, and saving settings are not implemented. The preview draws text with egui, not the shared renderer that export will need, so outlines of transparent text look too solid. Lovelo is loaded from the system, not bundled. The dark palette is not from the design.

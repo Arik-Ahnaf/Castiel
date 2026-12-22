@@ -1,0 +1,31 @@
+[package]
+name = "castiel"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "A lightweight, fast desktop meme maker"
+license = "MIT"
+repository = "https://github.com/Arik-Ahnaf/Castiel"
+
+[dependencies]
+eframe = { version = "0.38.1", default-features = false, features = [
+    "accesskit",
+    "clipboard",
+    "default_fonts",
+    "glow",
+    "system_fonts",
+    "wayland",
+    "x11",
+] }
+egui_extras = { version = "0.38.1", default-features = false, features = ["svg"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+egui_kittest = { version = "0.38.1", features = ["eframe", "wgpu"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

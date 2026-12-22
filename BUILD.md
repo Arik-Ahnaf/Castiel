@@ -1,6 +1,6 @@
 # Build
 
-The repository has no code yet. Every cargo command below is **planned**: it works once `Cargo.toml` exists, and none has been run for this project.
+All commands below run on Arch Linux. None has been run on Windows yet.
 
 ## Prerequisites
 
@@ -21,10 +21,18 @@ cd Castiel
 
 The app needs no environment variables. `.env` holds `GITHUB_PAT` for repository access only; keep it out of git. Users enter the Giphy key in the app's settings.
 
+The app uses the Lovelo font when it is installed on the system, or when the font file is in `assets/fonts/`, which git ignores. Otherwise it uses egui's built-in font. Never commit the font file; see [PACKAGING.md](PACKAGING.md#open-decisions).
+
 ## Run in Development
 
 ```bash
 cargo run
+```
+
+Images can't be loaded yet, so the editor starts empty. To open it with the sample meme from the design:
+
+```bash
+cargo run -- --demo
 ```
 
 ## Checks
@@ -34,6 +42,7 @@ cargo run
 | Format | `cargo fmt --check` |
 | Lint | `cargo clippy --all-targets -- -D warnings` |
 | Test | `cargo test` |
+| Render the screens to `target/screens/` for comparison with the design (needs a graphics driver and Lovelo) | `cargo test --test screens -- --ignored` |
 
 ### Acceptance tests
 
@@ -56,7 +65,7 @@ Run these after each stage, as far as the stage covers them. Automate what you c
 cargo build --release
 ```
 
-Output, assuming the crate is named `castiel`: `target/release/castiel` on Linux, `target\release\castiel.exe` on Windows.
+Output: `target/release/castiel` on Linux, `target\release\castiel.exe` on Windows.
 
 ## Building for Another Platform
 

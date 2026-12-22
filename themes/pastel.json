@@ -1,0 +1,12 @@
+{
+  "dark": false,
+  "window": "colors_pastel.orange",
+  "surface": "colors_pastel.orange",
+  "panel": "colors_pastel.lime",
+  "toolbar": "colors_pastel.red",
+  "accent": "colors_pastel.violet",
+  "danger": "colors_pastel.red",
+  "ink": "colors_pastel.ink",
+  "selection": "colors_pastel.ink",
+  "handle": "colors_pastel.orange"
+}

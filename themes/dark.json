@@ -1,0 +1,12 @@
+{
+  "dark": true,
+  "window": "#282338",
+  "surface": "#3A3350",
+  "panel": "#35504A",
+  "toolbar": "#744555",
+  "accent": "#6B5FB0",
+  "danger": "#8E4757",
+  "ink": "colors_pastel.orange",
+  "selection": "colors_pastel.ink",
+  "handle": "colors_pastel.orange"
+}

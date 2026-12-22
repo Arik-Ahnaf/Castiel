@@ -1,0 +1,17 @@
+{
+  "colors": {
+    "violet": "#9FA0FF",
+    "lime": "#D5E8E6",
+    "red": "#FF7171",
+    "orange": "#FFF3E3"
+  },
+  "colors_pastel": {
+    "violet": "#CDC5F7",
+    "lime": "#D3EFE0",
+    "red": "#FFB8BF",
+    "orange": "#FFF9EE",
+    "yellow": "#FCEBB0",
+    "blue": "#C3E1F7",
+    "ink": "#3F3857"
+  }
+}
