@@ -13,15 +13,15 @@ Castiel is an open-source (MIT) desktop meme maker. Users paste, drop, or browse
 
 ## Tech Stack
 
-No code exists yet. Versions were the latest stable on crates.io on 2026-12-22; once `Cargo.toml` exists, it is the source of truth. "Suggested" crates were not chosen by the project owner.
+`Cargo.toml` is the source of truth for versions. "Suggested" crates were not chosen by the project owner and are not in use yet.
 
 | Area | Choice | Version |
 |---|---|---|
-| Language | Rust, 2024 edition | stable, 1.95+ (planned; eframe 0.38.1 requires 1.95) |
-| Framework / UI | egui / eframe | 0.38.1 (planned) |
-| Windowing | winit, through eframe | 0.30.13 (planned) |
+| Language | Rust, 2024 edition | stable, 1.95+ (eframe 0.38.1 requires 1.95) |
+| Framework / UI | egui / eframe, with the glow (OpenGL) renderer | 0.38.1 |
+| Windowing | winit, through eframe | 0.30.13 |
 | Build tool | cargo | bundled with Rust |
-| Testing | `cargo test` | |
+| Testing | `cargo test`, with egui_kittest for the UI | 0.38.1 |
 | File dialogs | rfd (suggested) | 0.18.0 |
 | Clipboard | arboard (suggested) | 3.7.0 |
 | OS keychain | keyring (suggested) | 4.2.0 |

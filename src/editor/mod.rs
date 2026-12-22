@@ -1,0 +1,178 @@
+//! The editor page.
+
+mod canvas;
+mod document;
+mod layers;
+mod toolbar;
+mod tools;
+
+use eframe::egui::{Align2, FontId, Key, Rect, Ui, pos2, vec2};
+
+use crate::components::{Button, context_menu, menu_divider, menu_item, text_size};
+use crate::fonts::FontChoice;
+use crate::icons::Icon;
+use crate::theme::Theme;
+
+pub use document::{CanvasAlign, Document, Layer, LayerAction, LayerId, LayerKind};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tool {
+    /// Drag to move a layer, drag its handles to resize it.
+    #[default]
+    Move,
+    /// Drag anywhere on a layer to resize it.
+    Resize,
+}
+
+#[derive(Default)]
+pub struct Editor {
+    /// `None` until the first image is added.
+    pub document: Option<Document>,
+    pub selected: Option<LayerId>,
+    pub tool: Tool,
+    pub layers_minimized: bool,
+    /// The text layer being typed in.
+    editing: Option<LayerId>,
+    drag: Option<canvas::Drag>,
+}
+
+impl Editor {
+    pub fn demo() -> Self {
+        let document = Document::demo();
+        Self {
+            selected: document.layers().last().map(|layer| layer.id),
+            document: Some(document),
+            ..Default::default()
+        }
+    }
+
+    /// Shows the editor in `area`, the green preview panel.
+    pub fn show(&mut self, ui: &mut Ui, area: Rect, caption_font: FontChoice) {
+        let theme = Theme::of(ui.ctx());
+        ui.painter().rect_filled(area, 4, theme.panel);
+
+        self.handle_keys(ui, caption_font);
+
+        if self.document.is_some() {
+            canvas::show(self, ui, area);
+        } else {
+            // Centered between the two side panels, slightly above the middle.
+            let center = pos2(area.center().x - 45.0, area.center().y - 13.0);
+            ui.painter().text(
+                center,
+                Align2::CENTER_CENTER,
+                "Paste or drag image",
+                FontId::proportional(text_size::HUGE),
+                theme.ink,
+            );
+        }
+
+        toolbar::show(self, ui, area);
+        tools::show(self, ui, area, caption_font);
+        layers::show(self, ui, area);
+
+        let export = Rect::from_min_size(area.right_bottom() - vec2(90.0, 40.0), Button::SIZE);
+        let copy = export.translate(vec2(-90.0, 0.0));
+        ui.put(copy, Button::new("Copy"))
+            .on_hover_text("Copying is not available yet");
+        ui.put(export, Button::new("Export"))
+            .on_hover_text("Exporting is not available yet");
+    }
+
+    fn selected_layer_mut(&mut self) -> Option<&mut Layer> {
+        self.document.as_mut()?.layer_mut(self.selected?)
+    }
+
+    fn select(&mut self, id: Option<LayerId>) {
+        self.selected = id;
+        if self.editing != id {
+            self.editing = None;
+        }
+    }
+
+    fn add_text(&mut self, font: FontChoice) {
+        if let Some(document) = &mut self.document {
+            let id = document.add_text("Your text", font);
+            self.selected = Some(id);
+            self.editing = Some(id);
+        }
+    }
+
+    fn apply(&mut self, id: LayerId, action: LayerAction) {
+        if let Some(document) = &mut self.document {
+            let next = document.apply(id, action);
+            self.select(next);
+        }
+    }
+
+    fn handle_keys(&mut self, ui: &Ui, caption_font: FontChoice) {
+        if ui.ctx().egui_wants_keyboard_input() {
+            return;
+        }
+        let (text, delete) = ui.input(|input| {
+            (
+                input.key_pressed(Key::T) && input.modifiers.is_none(),
+                input.key_pressed(Key::Delete),
+            )
+        });
+        if text {
+            self.add_text(caption_font);
+        }
+        if let Some(id) = self.selected.filter(|_| delete) {
+            self.apply(id, LayerAction::Delete);
+        }
+    }
+}
+
+/// The right-click menu of a layer, on the canvas and in the layers panel.
+fn layer_menu(response: &eframe::egui::Response, locked: bool) -> Option<LayerAction> {
+    let mut action = None;
+    context_menu(response, |ui| {
+        let mut item = |ui: &mut Ui, icon, label, danger, value| {
+            if menu_item(ui, icon, label, danger).clicked() {
+                action = Some(value);
+            }
+        };
+        item(
+            ui,
+            Icon::PushToFront,
+            "Push to front",
+            false,
+            LayerAction::PushToFront,
+        );
+        item(
+            ui,
+            Icon::PushForward,
+            "Push forward",
+            false,
+            LayerAction::PushForward,
+        );
+        item(
+            ui,
+            Icon::PushBackward,
+            "Push backward",
+            false,
+            LayerAction::PushBackward,
+        );
+        item(
+            ui,
+            Icon::PushToBack,
+            "Push to back",
+            false,
+            LayerAction::PushToBack,
+        );
+        menu_divider(ui);
+        item(
+            ui,
+            Icon::Duplicate,
+            "Duplicate",
+            false,
+            LayerAction::Duplicate,
+        );
+        let lock = if locked { "Unlock" } else { "Lock" };
+        item(ui, Icon::Lock, lock, false, LayerAction::ToggleLock);
+        menu_divider(ui);
+        item(ui, Icon::Trash, "Delete", true, LayerAction::Delete);
+    });
+    action
+}
