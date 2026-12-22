@@ -1,0 +1,103 @@
+# Castiel
+
+## General Description
+
+Castiel is an open-source (MIT) desktop meme maker. Users paste, drop, or browse for an image, add text and image layers, then save or copy the result. It should stay lightweight and fast. Version 1 has no stickers and no project files.
+
+## Target OS / Browser
+
+| Target | Minimum version | Architecture | Notes |
+|---|---|---|---|
+| Windows | TBD (10 22H2 suggested) | x64 | Primary target |
+| Arch Linux, Wayland | Rolling | x64 | Second target; also ships as an AppImage |
+
+## Tech Stack
+
+No code exists yet. Versions were the latest stable on crates.io on 2026-12-22; once `Cargo.toml` exists, it is the source of truth. "Suggested" crates were not chosen by the project owner.
+
+| Area | Choice | Version |
+|---|---|---|
+| Language | Rust, 2024 edition | stable, 1.95+ (planned; eframe 0.38.1 requires 1.95) |
+| Framework / UI | egui / eframe | 0.38.1 (planned) |
+| Windowing | winit, through eframe | 0.30.13 (planned) |
+| Build tool | cargo | bundled with Rust |
+| Testing | `cargo test` | |
+| File dialogs | rfd (suggested) | 0.18.0 |
+| Clipboard | arboard (suggested) | 3.7.0 |
+| OS keychain | keyring (suggested) | 4.2.0 |
+| HTTP client and async runtime | TBD | |
+| CI and releases | GitHub Actions, GitHub Releases | |
+
+## Important Behaviors
+
+**Process**
+- The design is the source of truth for visuals. Read it through the figcraft MCP before writing UI code, and compare each finished screen against it.
+- These requirements override the design: no stickers (the design has a sticker layer), Lovelo as the default caption font (the settings screens show Impact), a Copy button beside Export (not drawn), memegen.link in place of Reddit, and a Giphy API key field in settings (not drawn).
+- Build in this order: editor, export, browse, settings, packaging and updater. Run the [tests](BUILD.md#acceptance-tests) after each stage.
+
+**Architecture**
+- One Rust renderer produces both preview and export, so they always match.
+- Networking is async and never runs on the UI thread. Thumbnails use a disk cache.
+- Settings live in the OS config directory, API keys in the OS keychain only.
+
+**Editor**
+- The main window is resizable, at least 500x500, with panels docked to the edges.
+- The first image sets the canvas size; later images become new layers.
+- Layers can be selected, moved, rotated, reordered, hidden, locked, duplicated, and deleted.
+- The arrows tool resizes the selected element. `T` adds text.
+- The top toolbar changes with the selected layer type (text or image).
+- Crop uses drag handles; Enter applies, Esc cancels.
+- Undo is Ctrl+Z, redo is Ctrl+Shift+Z.
+- Lovelo is the default font for UI and captions. System fonts are also listed, and one is used when a glyph is missing.
+- GIFs import as their first frame, but the data model must allow frames later.
+- winit 0.30 has no file drop on native Wayland, and egui-winit 0.38.1 still depends on winit 0.30. Show a file picker there and do not fork winit. Recheck when upgrading egui: `cargo tree -i winit`.
+
+**Export**
+- Export opens the OS save dialog, starting in the save folder and format from settings.
+- A Copy button beside Export copies the final image to the clipboard.
+- Output is always at full canvas resolution, never preview resolution.
+
+**Browse**
+- ImgFlip: free `get_memes`, filtered locally.
+- justmeme.wtf: public API at `/api/v1`, 60 requests per minute, show attribution.
+- Giphy: the user's own key, 100 calls per hour, show "Powered By GIPHY".
+- memegen.link replaces the Reddit tab shown in the design.
+- Add puts the image in the editor. One failing provider must not affect the others.
+
+**Settings**
+- Settings is a separate window using the scrolling layout, "Settings Page Var 1".
+- Advanced also has a Giphy API key field.
+- Themes are the design palette and a dark version of it.
+
+**Auto update** (all builds, controlled by the toggle)
+- Check GitHub Releases, ask before installing, and verify a signature before applying.
+- Windows runs the new installer. The AppImage replaces its own file and restarts.
+- The Arch package is downloaded, then installed with `pkexec pacman -U`. Never overwrite files owned by pacman.
+
+**Secrets**
+- `.env` holds `GITHUB_PAT` for repository access. Never commit it, print it, or ship it in a build. It is listed in `.gitignore`; keep it there.
+
+## When to Use the Other Docs
+
+| Read this | When you are |
+|---|---|
+| [BUILD.md](BUILD.md) | Setting up the environment, running the app, running checks or tests, or making a build |
+| [PACKAGING.md](PACKAGING.md) | Producing an installer or bundle, signing, or preparing a release or deployment |
+| [TRACKER.md](TRACKER.md) | Almost never. Only to investigate a regression, understand why a past change was made, or answer a question about project history. Search it (for example with `grep -n "keyword" TRACKER.md`); do not read it top to bottom. |
+
+## Project Links
+
+| Resource | Link | Use it for |
+|---|---|---|
+| Repository | https://github.com/Arik-Ahnaf/Castiel | Source, issues, pull requests, releases |
+| Design | `Meme-Maker.figcraft`, open in figcraft (not in the repository) | UI layouts, components, and colors |
+| justmeme.wtf API | https://justmeme.wtf/api-docs | Endpoints, limits, attribution |
+| ImgFlip API | https://imgflip.com/api | `get_memes` |
+| Lovelo license | https://www.fontfabric.com/fontfabric-commercial-eula-for-free-fonts/ | See the open decision in [PACKAGING.md](PACKAGING.md#open-decisions) |
+
+## Rules for These Documents
+
+1. **Read only what the task needs.** Read BUILD.md or PACKAGING.md only when the task involves building or packaging.
+2. **Do not read TRACKER.md routinely.** Open it only when history is truly necessary, and search for the relevant entries rather than reading the whole file. Tracker entries describe the past; check the current code before trusting them.
+3. **Log every major implementation in TRACKER.md.** After completing a major feature, fix, refactor, or infrastructure change, append one entry to the end of TRACKER.md in the format described at its top. Get the timestamp from the system (`date '+%Y-%m-%d %H:%M %Z'`); never guess it. You can append without reading the file, for example with `cat >> TRACKER.md <<'EOF'`. Small edits, typo fixes, and work in progress do not get entries.
+4. **Leave AGENTS.md, BUILD.md, and PACKAGING.md alone unless they are stale.** Edit them only when what they say is no longer true, such as a changed command, a new dependency, a new target, or a moved link. Fix the stale part only. Never add progress notes, achievements, or feature write-ups to them; that history belongs in TRACKER.md.
