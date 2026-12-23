@@ -35,3 +35,8 @@
 - **Files:** src/components/color_picker.rs, src/components/color_button.rs, assets/icons/tag.svg, tests/screens.rs
 - **Verified:** `cargo test`, clippy, and fmt pass. The rendered picker was compared with the design through figcraft. Not tried in a live window or on Windows.
 - **Limitations:** Lovelo has no `#`, so the hex field uses the built-in font's, painted twice to make it bolder.
+
+## 2026-12-23 08:43 +06 — Arrow keys move the selected layer
+- **What:** Arrow keys move the selected layer by 1 canvas pixel, or 10 with Shift. Locked and hidden layers stay put, and the keys keep their usual meaning while a text or number field is in use.
+- **Files:** src/editor/mod.rs, src/editor/document.rs, tests/screens.rs
+- **Verified:** `cargo test`, clippy, and fmt pass. Not tried in a live window or on Windows.

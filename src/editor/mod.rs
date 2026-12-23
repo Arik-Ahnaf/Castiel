@@ -6,7 +6,7 @@ mod layers;
 mod toolbar;
 mod tools;
 
-use eframe::egui::{Align2, FontId, Key, Pos2, Rect, Ui, pos2, vec2};
+use eframe::egui::{Align2, Event, FontId, InputState, Key, Pos2, Rect, Ui, Vec2, pos2, vec2};
 
 use crate::components::{Button, context_menu, menu_divider, menu_item, text_size};
 use crate::fonts::FontChoice;
@@ -121,11 +121,12 @@ impl Editor {
         if ui.ctx().egui_wants_keyboard_input() {
             return;
         }
-        let (text, cancel, delete) = ui.input(|input| {
+        let (text, cancel, delete, nudge) = ui.input(|input| {
             (
                 input.key_pressed(Key::T) && input.modifiers.is_none(),
                 input.key_pressed(Key::Escape),
                 input.key_pressed(Key::Delete),
+                nudge_offset(input),
             )
         });
         if text {
@@ -137,7 +138,42 @@ impl Editor {
         if let Some(id) = self.selected.filter(|_| delete) {
             self.apply(id, LayerAction::Delete);
         }
+        if let (Some(id), Some(document)) = (self.selected, &mut self.document)
+            && nudge != Vec2::ZERO
+        {
+            document.nudge(id, nudge);
+        }
     }
+}
+
+/// How far the arrow keys pressed in this frame move the selected layer, in canvas
+/// pixels: 1 for each press or key repeat, or 10 with Shift.
+fn nudge_offset(input: &InputState) -> Vec2 {
+    let mut offset = Vec2::ZERO;
+    for event in &input.events {
+        let Event::Key {
+            key,
+            pressed: true,
+            modifiers,
+            ..
+        } = event
+        else {
+            continue;
+        };
+        let direction = match key {
+            Key::ArrowLeft => Vec2::LEFT,
+            Key::ArrowRight => Vec2::RIGHT,
+            Key::ArrowUp => Vec2::UP,
+            Key::ArrowDown => Vec2::DOWN,
+            _ => continue,
+        };
+        if modifiers.is_none() {
+            offset += direction;
+        } else if modifiers.shift_only() {
+            offset += 10.0 * direction;
+        }
+    }
+    offset
 }
 
 /// The right-click menu of a layer, on the canvas and in the layers panel.
