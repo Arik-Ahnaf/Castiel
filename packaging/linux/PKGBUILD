@@ -1,0 +1,53 @@
+# Maintainer: Arik Ahnaf <https://github.com/Arik-Ahnaf>
+#
+# Packages this copy of the repository instead of downloading a release.
+# Run it through `build.sh`, which puts the package in `dist`.
+
+pkgname=castiel
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='A lightweight, fast desktop meme maker'
+arch=('x86_64')
+url='https://github.com/Arik-Ahnaf/Castiel'
+license=('MIT' 'OFL-1.1')
+# Except for glibc and libgcc, these are loaded while the app runs.
+depends=('fontconfig' 'glibc' 'hicolor-icon-theme' 'libgcc' 'libglvnd' 'libxkbcommon' 'wayland')
+makedepends=('cargo')
+optdepends=('xdg-desktop-portal: pick and save images, and the shortcut'
+            'zenity: pick and save images without a desktop portal'
+            'polkit: install updates from the app'
+            'libx11: run on X11'
+            'libxcursor: run on X11'
+            'libxi: run on X11'
+            'libxkbcommon-x11: run on X11')
+# The flags for LTO in C code break linking it with Rust.
+options=('!debug' '!lto')
+
+_root=$(realpath "$startdir/../..")
+
+prepare() {
+  cd "$_root"
+  grep -qx "version = \"$pkgver\"" Cargo.toml || {
+    error "pkgver isn't the version in Cargo.toml"
+    return 1
+  }
+  cargo fetch --locked --target "$CARCH-unknown-linux-gnu"
+}
+
+build() {
+  cd "$_root"
+  # Keeps the paths of this computer out of the program.
+  export RUSTFLAGS+=" --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$(rustc --print sysroot)=/rust --remap-path-prefix=$_root=/castiel"
+  export CARGO_TARGET_DIR="$_root/target/arch"
+  cargo build --frozen --release
+}
+
+package() {
+  cd "$_root"
+  install -Dm755 target/arch/release/castiel -t "$pkgdir/usr/bin"
+  install -Dm644 packaging/linux/castiel.desktop -t "$pkgdir/usr/share/applications"
+  install -Dm644 assets/icons/logo.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/castiel.svg"
+  install -Dm644 assets/icons/logo.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/castiel.png"
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/castiel"
+  install -Dm644 assets/fonts/open/OFL.txt "$pkgdir/usr/share/licenses/castiel/FONT-LICENSES.txt"
+}

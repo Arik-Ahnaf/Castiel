@@ -7,3 +7,6 @@
 
 # Rust build output
 /target/
+
+# Finished packages
+/dist/
