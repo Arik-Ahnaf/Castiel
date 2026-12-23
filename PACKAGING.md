@@ -35,7 +35,7 @@ To build it by hand on Windows, with NSIS installed:
 
 ```bash
 cargo build --release
-makensis -DVERSION=<version> packaging/windows/castiel.nsi
+makensis "-DVERSION=<version>" packaging/windows/castiel.nsi
 ```
 
 The installer needs no administrator, because it installs to `%LOCALAPPDATA%\Programs\Castiel`. With `/S` it shows no windows and waits up to 30 seconds for the app to close; adding `/RELAUNCH` starts the app afterwards. It exits with 2 if the app was still running, and 3 before Windows 11.
