@@ -1,9 +1,10 @@
 //! The settings window.
 //!
-//! Changes are made to a draft, and only take effect with Save. Most of them last until
-//! the app closes, because only the shortcut and auto update are saved to disk yet.
+//! Changes are made to a draft, and only take effect with Save.
 
 use eframe::egui::{Event, Key, Rect, ScrollArea, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
+use semver::Version;
+use serde::{Deserialize, Serialize};
 
 use crate::components::{
     Button, Dropdown, IconButton, labeled, labeled_toggle, section_header, shortcut_recorder,
@@ -14,7 +15,8 @@ use crate::shortcut::{Shortcut, Shortcuts};
 use crate::theme::{Theme, ThemeChoice};
 use crate::window::EscapeKey;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum UiScale {
     Small,
     #[default]
@@ -32,7 +34,8 @@ impl UiScale {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ExportFormat {
     #[default]
     Png,
@@ -40,7 +43,8 @@ pub enum ExportFormat {
     Webp,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum PreviewQuality {
     Low,
     #[default]
@@ -48,7 +52,8 @@ pub enum PreviewQuality {
     High,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Provider {
     #[default]
     ImgFlip,
@@ -57,7 +62,8 @@ pub enum Provider {
     Memegen,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum SaveFolder {
     #[default]
     Pictures,
@@ -65,7 +71,9 @@ pub enum SaveFolder {
     Documents,
 }
 
-#[derive(Clone, PartialEq, Eq)]
+/// All settings, as they are saved.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Settings {
     pub theme: ThemeChoice,
     pub ui_font: FontChoice,
@@ -80,6 +88,8 @@ pub struct Settings {
     pub default_provider: Provider,
     pub save_folder: SaveFolder,
     pub auto_update: bool,
+    /// Don't offer this version again. Set in the update dialog.
+    pub skipped_update: Option<Version>,
 }
 
 impl Default for Settings {
@@ -98,6 +108,7 @@ impl Default for Settings {
             default_provider: Provider::default(),
             save_folder: SaveFolder::default(),
             auto_update: true,
+            skipped_update: None,
         }
     }
 }

@@ -6,14 +6,12 @@ mod install;
 mod modal;
 mod release;
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use eframe::egui::{Context, OpenUrl};
 use minisign_verify::PublicKey;
 use semver::Version;
-use serde::{Deserialize, Serialize};
 
 pub use install::{Install, Restart};
 use release::Progress;
@@ -22,30 +20,13 @@ pub use release::{Package, Release};
 /// The minisign key that packages must be signed with. See PACKAGING.md.
 const PUBLIC_KEY: &str = "RWQu3gaKYJEFJllDzdL+O+F0u9DaFECqr/t6V2uKKw2Vo4724BAKfIOZ";
 
-/// What is remembered between starts.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-struct Preferences {
-    auto_update: bool,
-    /// Don't offer this version again.
-    skipped: Option<Version>,
-}
-
-impl Default for Preferences {
-    fn default() -> Self {
-        Self {
-            auto_update: true,
-            skipped: None,
-        }
-    }
-}
-
 /// Does nothing until it is started.
 pub struct Updater {
     current: Version,
-    preferences: Preferences,
-    /// Where the preferences are saved. `None` until the updater is started.
-    file: Option<PathBuf>,
+    started: bool,
+    auto_update: bool,
+    /// Don't offer this version again.
+    skipped: Option<Version>,
     /// Where to look for the latest release.
     url: String,
     /// The key that packages must be signed with.
@@ -84,8 +65,9 @@ impl Default for Updater {
         let (sender, receiver) = channel();
         Self {
             current: Version::parse(env!("CARGO_PKG_VERSION")).expect("Cargo checks the version"),
-            preferences: Preferences::default(),
-            file: None,
+            started: false,
+            auto_update: true,
+            skipped: None,
             url: release::LATEST_RELEASE.to_owned(),
             key: PublicKey::from_base64(PUBLIC_KEY).expect("the key is valid"),
             install: Install::Manual,
@@ -98,41 +80,29 @@ impl Default for Updater {
 }
 
 impl Updater {
-    /// Loads the preferences, and checks for a new version if that is turned on. Returns
-    /// whether it is.
-    pub fn start(&mut self, ctx: &Context) -> bool {
-        self.file = dirs::config_dir().map(|folder| folder.join("castiel").join("updates.json"));
-        let text = self
-            .file
-            .as_ref()
-            .and_then(|file| std::fs::read_to_string(file).ok());
-        self.preferences = text
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
-        if self.preferences.auto_update {
+    /// Uses the saved settings, and checks for a new version if that is turned on.
+    pub fn start(&mut self, ctx: &Context, auto_update: bool, skipped: Option<Version>) {
+        self.started = true;
+        self.auto_update = auto_update;
+        self.skipped = skipped;
+        if auto_update {
             self.check(ctx);
         }
-        self.preferences.auto_update
     }
 
     pub fn set_auto_update(&mut self, ctx: &Context, on: bool) {
-        if self.preferences.auto_update != on {
-            self.preferences.auto_update = on;
-            self.save();
-            if on && self.file.is_some() {
+        if self.auto_update != on {
+            self.auto_update = on;
+            if on && self.started {
                 self.check(ctx);
             }
         }
     }
 
-    fn save(&self) {
-        let Some(file) = &self.file else {
-            return;
-        };
-        let text = serde_json::to_string_pretty(&self.preferences).expect("they are plain data");
-        let folder = file.parent().expect("the file is in a folder");
-        // Nothing depends on this. At worst, the app offers a skipped version again.
-        let _ = std::fs::create_dir_all(folder).and_then(|()| std::fs::write(file, text));
+    /// The version that the user doesn't want to be asked about again. The one in the example
+    /// doesn't count.
+    pub fn skipped(&self) -> Option<&Version> {
+        self.skipped.as_ref().filter(|_| self.started)
     }
 
     /// Looks for a new version. Being offline is normal, so failures aren't shown.
@@ -222,8 +192,8 @@ impl Updater {
 
     fn handle(&mut self, ctx: &Context, event: Event, unsaved: bool) {
         if let Event::Found(release, install) = event {
-            let skipped = self.preferences.skipped.as_ref() == Some(&release.version);
-            if self.offer.is_none() && self.preferences.auto_update && !skipped {
+            let skipped = self.skipped.as_ref() == Some(&release.version);
+            if self.offer.is_none() && self.auto_update && !skipped {
                 self.install = install;
                 self.offer(release);
             }
@@ -259,8 +229,7 @@ impl Updater {
             progress.cancel();
         }
         if offer.skip {
-            self.preferences.skipped = Some(offer.release.version);
-            self.save();
+            self.skipped = Some(offer.release.version);
         }
     }
 
@@ -330,18 +299,6 @@ mod tests {
 
     fn step(updater: &Updater) -> Option<&Step> {
         updater.offer.as_ref().map(|offer| &offer.step)
-    }
-
-    #[test]
-    fn preferences_survive_a_restart_and_bad_files() {
-        let skipped = Preferences {
-            auto_update: false,
-            skipped: Some(Version::new(1, 1, 0)),
-        };
-        let text = serde_json::to_string(&skipped).unwrap();
-        assert_eq!(serde_json::from_str::<Preferences>(&text).unwrap(), skipped);
-        let empty = serde_json::from_str::<Preferences>("{}").unwrap();
-        assert_eq!(empty, Preferences::default());
     }
 
     #[test]

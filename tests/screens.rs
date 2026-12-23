@@ -5,6 +5,7 @@ use castiel::background::Background;
 use castiel::editor::{Editor, EditorAction, LayerKind, Snapshot, TextAlign, Tool};
 use castiel::fonts::FontChoice;
 use castiel::settings::{Settings, SettingsWindow};
+use castiel::settings_file::SettingsFile;
 use castiel::theme::ThemeChoice;
 use eframe::egui::viewport::ResizeDirection;
 use eframe::egui::{
@@ -700,6 +701,45 @@ fn text_boxes_can_be_aligned_with_the_canvas() {
     harness.get_by_label("Align top").click();
     harness.run();
     assert_eq!(top_layer_position(&harness), pos2(16.0, 0.0));
+}
+
+#[test]
+fn saved_settings_are_used_by_the_next_start() {
+    let folder = std::env::temp_dir().join(format!("castiel-start-{}", std::process::id()));
+    let start = || {
+        let file = SettingsFile::in_folder(&folder);
+        let mut harness = Harness::builder()
+            .with_size(castiel::app::WINDOW_SIZE)
+            .with_max_steps(20)
+            .build_eframe(|cc| {
+                let mut app = App::without_window(false, None);
+                app.load_settings(Some(file));
+                app.open(&cc.egui_ctx);
+                app
+            });
+        harness.run();
+        harness
+    };
+    let mut harness = start();
+    // Nothing is written before something is saved.
+    assert!(!folder.exists());
+    harness.get_by_label("Settings").click();
+    harness.run();
+    for (setting, value) in [("Change theme", "Dark"), ("UI scale", "Small")] {
+        harness.get_by_label(setting).click();
+        harness.run();
+        harness.get_by_label(value).click();
+        harness.run();
+    }
+    harness.get_by_label("Save").click();
+    harness.run();
+
+    let harness = start();
+    let app = harness.state();
+    assert_eq!(app.settings.theme, ThemeChoice::Dark);
+    assert_eq!(app.window_size, app.min_window_size());
+    assert_eq!(harness.ctx.zoom_factor(), 0.85);
+    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 #[test]

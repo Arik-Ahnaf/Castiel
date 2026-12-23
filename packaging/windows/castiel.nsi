@@ -120,6 +120,11 @@ Section Uninstall
   Delete "$INSTDIR\LICENSE.txt"
   Delete "$INSTDIR\FONT-LICENSES.txt"
   Delete "$INSTDIR\uninstall.exe"
+  ; The app saves its settings here. Updates never touch them, and silent uninstalls keep them.
+  ${If} ${FileExists} "$INSTDIR\castiel-settings.json"
+  ${AndIf} ${Cmd} `MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Delete your Castiel settings too?" /SD IDNO IDYES`
+    Delete "$INSTDIR\castiel-settings.json"
+  ${EndIf}
   ; Only removes the folder if it is empty.
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\Castiel.lnk"
