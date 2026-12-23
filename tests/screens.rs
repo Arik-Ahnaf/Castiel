@@ -379,6 +379,28 @@ fn the_layers_panel_selects_hides_and_minimizes() {
     assert!(harness.query_by_label("Text 1").is_none());
 }
 
+#[test]
+fn the_update_dialog_blocks_the_editor_until_it_is_closed() {
+    let mut harness = app(true);
+    harness.state_mut().updater.demo();
+    harness.run();
+    harness.get_by_label("Update available: 1.1.0");
+    harness.key_press(Key::T);
+    harness.key_press(Key::Delete);
+    click(&mut harness, pos2(205.0, 480.0));
+    assert_eq!(harness.state().editor.tool, Tool::Select);
+    assert_eq!(layer_count(&harness), 3);
+    assert_eq!(selected_name(&harness).as_deref(), Some("Text 2"));
+    assert!(harness.state().updater.is_open());
+
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(!harness.state().updater.is_open());
+    harness.key_press(Key::Delete);
+    harness.run();
+    assert_eq!(layer_count(&harness), 2);
+}
+
 fn outline(harness: &AppHarness) -> Color32 {
     let editor = &harness.state().editor;
     let layer = editor.document.as_ref().unwrap().layers().last().unwrap();
@@ -775,6 +797,11 @@ fn render_screens() {
     }
 
     save(&mut app(false), "editor-empty");
+
+    let mut harness = app(false);
+    harness.state_mut().updater.demo();
+    harness.run();
+    save(&mut harness, "update");
 
     let mut harness = app(true);
     save(&mut harness, "editor-text");

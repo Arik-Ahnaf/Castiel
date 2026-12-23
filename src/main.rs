@@ -6,6 +6,8 @@ use eframe::egui::ViewportBuilder;
 fn main() -> eframe::Result {
     // `--demo` opens the sample meme from the design.
     let demo = std::env::args().any(|arg| arg == "--demo");
+    // `--demo-update` opens the update dialog with the example from the design.
+    let demo_update = std::env::args().any(|arg| arg == "--demo-update");
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icons/logo.png"))
         .expect("the logo is a valid image");
     let options = eframe::NativeOptions {
@@ -20,6 +22,14 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Castiel",
         options,
-        Box::new(move |cc| Ok(Box::new(App::new(&cc.egui_ctx, demo)))),
+        Box::new(move |cc| {
+            let mut app = App::new(&cc.egui_ctx, demo);
+            if demo_update {
+                app.updater.demo();
+            } else {
+                app.start_updater(&cc.egui_ctx);
+            }
+            Ok(Box::new(app))
+        }),
     )
 }

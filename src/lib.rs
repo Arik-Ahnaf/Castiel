@@ -10,5 +10,6 @@ pub mod import;
 pub mod message;
 pub mod settings;
 pub mod theme;
+pub mod update;
 
 pub use app::App;

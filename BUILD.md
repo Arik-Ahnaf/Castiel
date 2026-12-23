@@ -46,6 +46,8 @@ cargo run -- --demo
 
 To try file drop on a Wayland desktop, run the app through XWayland: `WAYLAND_DISPLAY= cargo run`.
 
+To see the update dialog with the example from the design, run `cargo run -- --demo-update`. Otherwise the app checks for updates once at startup, and remembers skipped versions and the "Auto update" setting in `castiel/updates.json` in the config directory.
+
 ### Acceptance tests
 
 Run these after each stage, as far as the stage covers them. Automate what you can; clipboard, drop, and dialog checks need a real Windows or Wayland desktop.

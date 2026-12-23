@@ -14,7 +14,6 @@ All three are built by GitHub Actions. Only the [Windows workflow](.github/workf
 
 ## Open Decisions
 
-- **Update signature:** scheme and key storage. An Ed25519 scheme such as minisign is suggested, with the public key built into the app and the private key in a GitHub Actions secret.
 - **Windows code signing:** whether to buy a certificate. Unsigned installers can trigger SmartScreen warnings. This is separate from the update signature.
 - **Lovelo font files:** Fontfabric's [free font license](https://www.fontfabric.com/fontfabric-commercial-eula-for-free-fonts/) allows embedding in software but prohibits redistributing the fonts themselves. Committing the font file to this public repository may count as redistribution. The app therefore gets the font at build time: CI takes it from the `LOVELO_FONT` secret, an `xz` file in base64. The project owner handles the license before the first release. The MIT license does not cover the font.
 
@@ -55,7 +54,17 @@ Add the AppImage commands here when its tool is chosen.
 
 ## Signing
 
-Every file the updater can download needs a signature published beside it. The updater must verify it before applying anything. Never store the private key in the repository or in `.env`.
+Every file the updater can download needs a minisign signature published beside it, named like the file plus `.minisig`. Its trusted comment must contain `file:<file name>`, which `minisign` adds by default. The updater verifies both before applying anything, and ignores files without a signature.
+
+The updater reads the latest release that is neither a draft nor a prerelease, with a tag such as `v1.1.0`. It looks for these files:
+
+| Installed as | File |
+|---|---|
+| Windows installer | `castiel-<version>-windows-x64-setup.exe`, run with `/S /RELAUNCH` |
+| AppImage | `castiel-<version>-x86_64.AppImage` |
+| Arch package | `castiel-<version>-<release>-x86_64.pkg.tar.zst` |
+
+Copies installed any other way only get a link to the release. The public key is `PUBLIC_KEY` in `src/update/mod.rs`. The Windows workflow signs the installer with the `MINISIGN_SECRET_KEY` secret, using `rsign2`. Never store the private key in the repository or in `.env`. The project owner keeps a backup in `~/.minisign/castiel.key`. If both copies are lost, installed versions can no longer update themselves.
 
 ## Verify the Package
 

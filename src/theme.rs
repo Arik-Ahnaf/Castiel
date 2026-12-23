@@ -152,6 +152,12 @@ impl Theme {
         ctx.set_visuals_of(egui::Theme::Dark, visuals);
     }
 
+    /// Covers the window behind a dialog: the ink at 45%.
+    pub fn overlay(self) -> Color32 {
+        let ink = if self.dark { Color32::BLACK } else { self.ink };
+        ink.gamma_multiply(0.45)
+    }
+
     /// `color`, shifted slightly toward the ink while hovered or pressed.
     pub fn interactive(self, color: Color32, response: &egui::Response) -> Color32 {
         let amount = if response.is_pointer_button_down_on() {

@@ -76,8 +76,20 @@
 - **Verified:** On a Windows runner with software OpenGL: installing by hand and silently, starting from the shortcut, the message shown while the app is running, and a silent update with a restart. `cargo test` passes with and without the font built in. Not tried on a Windows 11 PC, and the draft release step has not run yet.
 - **Limitations:** The installer isn't signed, so SmartScreen may warn about it.
 
+## 2026-12-23 12:44 +06 — Update check and dialog
+- **What:** At startup, the app asks GitHub for the latest stable release and offers it in the design's update dialog, with release notes and "Skip this version". Updates are downloaded to memory, checked against a minisign signature that also covers the file name, and installed: the Windows installer runs silently, an AppImage replaces its own file, and an Arch package goes through `pkexec pacman -U`. The app asks again before closing with a meme open. The "Auto update" setting and the skipped version are saved. Added the checkbox component and an outlined button.
+- **Files:** src/update/, src/components/checkbox.rs, src/components/button.rs, src/app.rs, src/main.rs, assets/icons/, tests/screens.rs
+- **Verified:** `cargo test`, clippy, and fmt pass. A test finds, downloads, verifies, and installs an AppImage from a local server; others cover bad signatures, interrupted downloads, and older versions. The check and a download were tried with GitHub's real servers. On a GitHub Actions Windows runner, the tests, clippy, and the release build pass. The dialog was compared with measurements read from the design file, because figcraft was unavailable.
+- **Limitations:** No signing key exists yet, so the app only opens the release's page in the browser. Updating the installed Windows app and the Arch package was not tried. The design has no states for downloading, installing, and errors; these were added in the same style.
+
 ## 2026-12-23 13:27 +06 — App logo
 - **What:** The logo is the icon of the program, its windows, the installer, and the uninstaller. The Windows workflow no longer runs for pull requests, only by hand or for a version tag.
 - **Files:** assets/icons/logo.svg, assets/icons/logo.ico, assets/icons/logo.png, build.rs, src/main.rs, packaging/windows/castiel.nsi, .github/workflows/windows.yml
 - **Verified:** `cargo test`, clippy, and fmt pass on Linux. No Windows build was made with the icon yet, at the project owner's request.
 - **Limitations:** On Wayland the icon comes from a desktop file, which doesn't exist until the Arch package does.
+
+## 2026-12-23 19:00 +06 — Signed updates
+- **What:** Created the minisign key pair (Ed25519) for updates. The public key is built into the app, so it can now install updates instead of only linking to them. The release job of the Windows workflow signs the installer with the `MINISIGN_SECRET_KEY` secret and publishes the signature beside it.
+- **Files:** src/update/, .github/workflows/windows.yml, PACKAGING.md
+- **Verified:** `cargo test`, clippy, and fmt pass on Linux. A test checks a signature made with the real private key against the key in the app. The signing commands from the workflow were run locally on a stand-in file.
+- **Limitations:** The workflow's release job has not run yet, because it needs a version tag, and no update was installed from a real release.

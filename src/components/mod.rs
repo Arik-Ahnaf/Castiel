@@ -1,6 +1,7 @@
 //! Reusable widgets, drawn to match the components in the design.
 
 mod button;
+mod checkbox;
 mod color_button;
 mod color_picker;
 mod dropdown;
@@ -16,6 +17,7 @@ mod toggle;
 mod value_field;
 
 pub use button::Button;
+pub use checkbox::checkbox;
 pub use color_button::color_button;
 pub use dropdown::Dropdown;
 pub use icon_button::{Glyph, IconButton};
