@@ -17,6 +17,10 @@ All three are built by GitHub Actions. Only the [Windows workflow](.github/workf
 - **Windows code signing:** whether to buy a certificate. Unsigned installers can trigger SmartScreen warnings. This is separate from the update signature.
 - **Lovelo font files:** Fontfabric's [free font license](https://www.fontfabric.com/fontfabric-commercial-eula-for-free-fonts/) allows embedding in software but prohibits redistributing the fonts themselves. Committing the font file to this public repository may count as redistribution. The app therefore gets the font at build time: CI takes it from the `LOVELO_FONT` secret, an `xz` file in base64. The project owner handles the license before the first release. The MIT license does not cover the font.
 
+## Bundled Fonts
+
+The fonts in `assets/fonts/open` are built into the app under the SIL Open Font License. Every package must include their license, `assets/fonts/open/OFL.txt`. The Windows installer adds it as `FONT-LICENSES.txt`. Keep the font files unchanged, and add the copyright line of any new font to that file.
+
 ## Before You Package
 
 1. Make a release build as described in [BUILD.md](BUILD.md#release-build).

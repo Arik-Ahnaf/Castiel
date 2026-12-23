@@ -85,6 +85,7 @@ Section
   SetOutPath $INSTDIR
   File "target\release\castiel.exe"
   File /oname=LICENSE.txt "LICENSE"
+  File /oname=FONT-LICENSES.txt "assets\fonts\open\OFL.txt"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortcut "$SMPROGRAMS\Castiel.lnk" "$INSTDIR\castiel.exe"
 
@@ -117,6 +118,7 @@ Section Uninstall
   !insertmacro WAIT_UNTIL_CLOSED
   Delete "$INSTDIR\castiel.exe"
   Delete "$INSTDIR\LICENSE.txt"
+  Delete "$INSTDIR\FONT-LICENSES.txt"
   Delete "$INSTDIR\uninstall.exe"
   ; Only removes the folder if it is empty.
   RMDir "$INSTDIR"

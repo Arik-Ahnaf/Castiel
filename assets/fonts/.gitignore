@@ -2,3 +2,6 @@
 # for local use, but never commit it. See PACKAGING.md, "Open Decisions".
 *
 !.gitignore
+# These fonts have a license that allows it.
+!/open/
+!/open/*

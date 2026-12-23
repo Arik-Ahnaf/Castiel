@@ -1098,3 +1098,29 @@ fn render_screens() {
         save(&mut harness, &format!("settings-{name}-advanced"));
     }
 }
+
+#[test]
+fn every_font_in_the_menu_changes_the_text() {
+    let mut harness = app(true);
+    let mut images = Vec::new();
+    for (font, name) in FontChoice::ALL {
+        harness.get_by_label("Font").click();
+        harness.run();
+        harness.get_by_label(name).click();
+        harness.run();
+        let editor = &harness.state().editor;
+        let document = editor.document.as_ref().unwrap();
+        let layer = document.layer(editor.selected.unwrap()).unwrap();
+        let LayerKind::Text(text) = &layer.kind else {
+            panic!("expected text");
+        };
+        assert_eq!(text.font, font);
+        // Without Lovelo on the system, it looks like the built-in font.
+        if font != FontChoice::Lovelo {
+            images.push(Snapshot::new(&harness.ctx, document).render().unwrap());
+        }
+    }
+    for (index, image) in images.iter().enumerate() {
+        assert!(!images[..index].contains(image), "font {index}");
+    }
+}
