@@ -7,6 +7,7 @@ use eframe::egui::{
 
 use crate::components::{IconButton, segmented, text_size};
 use crate::editor::Editor;
+use crate::export::Exporter;
 use crate::fonts;
 use crate::icons::Icon;
 use crate::settings::{Settings, SettingsWindow};
@@ -26,6 +27,7 @@ pub struct App {
     page: Page,
     pub editor: Editor,
     pub settings: Settings,
+    exporter: Exporter,
     /// Present while the settings window is open.
     settings_window: Option<SettingsWindow>,
 }
@@ -42,6 +44,7 @@ impl App {
                 Editor::default()
             },
             settings: Settings::default(),
+            exporter: Exporter::default(),
             settings_window: None,
         };
         fonts::install(ctx, app.settings.ui_font);
@@ -49,7 +52,7 @@ impl App {
         app
     }
 
-    pub fn show(&mut self, ui: &mut Ui) {
+    pub fn show(&mut self, ui: &mut Ui, frame: &eframe::Frame) {
         let theme = Theme::of(ui.ctx());
         let window = ui.max_rect();
         ui.painter().rect_filled(window, 0, theme.window);
@@ -83,7 +86,14 @@ impl App {
 
         let area = Rect::from_min_max(window.min + vec2(20.0, 50.0), window.max - vec2(20.0, 30.0));
         match self.page {
-            Page::Edit => self.editor.show(ui, area, self.settings.caption_font),
+            Page::Edit => {
+                let action = self.editor.show(ui, area, self.settings.caption_font);
+                if let Some(action) = action {
+                    let document = self.editor.document.as_ref();
+                    self.exporter
+                        .start(action, document, &self.settings, ui.ctx(), frame);
+                }
+            }
             Page::Browse => {
                 ui.painter().rect_filled(area, 4, theme.panel);
                 ui.painter().text(
@@ -95,6 +105,13 @@ impl App {
                 );
             }
         }
+
+        // Below the preview, left of the version.
+        let message = Rect::from_min_max(
+            pos2(area.left(), area.bottom()),
+            pos2(area.right() - 60.0, window.bottom()),
+        );
+        self.exporter.show(ui, message);
 
         self.show_settings(ui.ctx());
     }
@@ -140,7 +157,7 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        self.show(ui);
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        self.show(ui, frame);
     }
 }

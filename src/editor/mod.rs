@@ -3,6 +3,8 @@
 mod canvas;
 mod document;
 mod layers;
+mod raster;
+mod render;
 mod toolbar;
 mod tools;
 
@@ -14,6 +16,7 @@ use crate::icons::Icon;
 use crate::theme::Theme;
 
 pub use document::{CanvasAlign, Document, Layer, LayerAction, LayerId, LayerKind, TextAlign};
+pub use render::Snapshot;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tool {
@@ -24,6 +27,13 @@ pub enum Tool {
     Resize,
     /// Click on the canvas to add text there.
     Text,
+}
+
+/// What to do with the finished image.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputAction {
+    Copy,
+    Export,
 }
 
 #[derive(Default)]
@@ -51,8 +61,14 @@ impl Editor {
         }
     }
 
-    /// Shows the editor in `area`, the green preview panel.
-    pub fn show(&mut self, ui: &mut Ui, area: Rect, caption_font: FontChoice) {
+    /// Shows the editor in `area`, the green preview panel. Returns the output button
+    /// that was clicked.
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        area: Rect,
+        caption_font: FontChoice,
+    ) -> Option<OutputAction> {
         let theme = Theme::of(ui.ctx());
         ui.painter().rect_filled(area, 4, theme.panel);
 
@@ -78,10 +94,19 @@ impl Editor {
 
         let export = Rect::from_min_size(area.right_bottom() - vec2(90.0, 40.0), Button::SIZE);
         let copy = export.translate(vec2(-90.0, 0.0));
-        ui.put(copy, Button::new("Copy"))
-            .on_hover_text("Copying is not available yet");
-        ui.put(export, Button::new("Export"))
-            .on_hover_text("Exporting is not available yet");
+        let copy = ui
+            .put(copy, Button::new("Copy"))
+            .on_hover_text("Copy the image to the clipboard");
+        let export = ui
+            .put(export, Button::new("Export"))
+            .on_hover_text("Save the image as a file");
+        if copy.clicked() {
+            Some(OutputAction::Copy)
+        } else if export.clicked() {
+            Some(OutputAction::Export)
+        } else {
+            None
+        }
     }
 
     fn selected_layer_mut(&mut self) -> Option<&mut Layer> {

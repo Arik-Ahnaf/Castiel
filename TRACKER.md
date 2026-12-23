@@ -57,3 +57,9 @@
 - **Files:** src/editor/canvas.rs, src/editor/document.rs, tests/screens.rs
 - **Verified:** `cargo test`, clippy, and fmt pass, and the rendered screens were checked. Not tried in a live window or on Windows; the design was not compared because figcraft was unavailable.
 - **Limitations:** Text near the bottom of the canvas can grow past its edge, where it is cut off.
+
+## 2026-12-23 10:59 +06 — Copy and Export
+- **What:** Copy puts the finished image on the clipboard. Export opens the system's save dialog, in the folder and format from the settings, and saves PNG, JPG, or lossless WebP. Preview and export share the painting code; for export, a small software rasterizer draws the same egui triangles at full canvas size on another thread. Text now breaks its lines in the same places at every zoom level, and justified lines stretch between words instead of partly between letters.
+- **Files:** src/export.rs, src/editor/render.rs, src/editor/raster.rs, src/editor/canvas.rs, src/app.rs, tests/screens.rs
+- **Verified:** `cargo test`, clippy, and fmt pass. An ignored test compares the export with the preview pixel by pixel. In a separate KDE Wayland session, Copy was read back with `wl-paste`, and Export was saved and canceled through the real dialog. Not tried on Windows.
+- **Limitations:** Transparent parts of a meme become white, as in the preview. The settings still last only until the app closes.

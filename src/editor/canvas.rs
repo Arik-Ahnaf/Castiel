@@ -1,15 +1,11 @@
-//! The meme preview: painting the layers, and moving them with the pointer.
+//! The meme preview: showing the layers, and moving them with the pointer.
 
-use std::sync::Arc;
-
-use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
-    Align, Color32, CursorIcon, Frame, Galley, Id, Image, Key, Painter, PointerButton, Pos2, Rect,
-    Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, Vec2, pos2, vec2,
+    Align, Color32, CursorIcon, Frame, Id, Key, PointerButton, Pos2, Rect, Sense, Shape, Stroke,
+    StrokeKind, TextEdit, Ui, Vec2, vec2,
 };
-use eframe::epaint::TextShape;
 
-use super::document::{ImageLayer, TextAlign, TextLayer, rotate};
+use super::render::{View, horizontal_align, paint_layer, text_box_height};
 use super::{Editor, Layer, LayerId, LayerKind, Tool, layer_menu};
 use crate::fonts::FontChoice;
 use crate::icons::Icon;
@@ -34,35 +30,6 @@ enum DragKind {
     Move,
     Resize { corner: usize },
     Rotate,
-}
-
-/// Converts between canvas pixels and the screen.
-#[derive(Clone, Copy)]
-struct View {
-    origin: Pos2,
-    scale: f32,
-}
-
-impl View {
-    fn fit(canvas: Vec2, region: Rect) -> Self {
-        let scale = (region.size() / canvas).min_elem().max(0.01);
-        Self {
-            origin: region.center() - canvas * scale / 2.0,
-            scale,
-        }
-    }
-
-    fn to_screen(self, point: Pos2) -> Pos2 {
-        self.origin + point.to_vec2() * self.scale
-    }
-
-    fn to_canvas(self, point: Pos2) -> Pos2 {
-        ((point - self.origin) / self.scale).to_pos2()
-    }
-
-    fn rect(self, rect: Rect) -> Rect {
-        Rect::from_min_max(self.to_screen(rect.min), self.to_screen(rect.max))
-    }
 }
 
 pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect, caption_font: FontChoice) {
@@ -97,7 +64,8 @@ pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect, caption_font: FontChoi
     let painter = ui.painter().with_clip_rect(canvas.intersect(area));
     for layer in document.layers() {
         if layer.visible && editor.editing != Some(layer.id) {
-            paint_layer(ui, &painter, layer, view);
+            // An image that is still loading asks for another frame by itself.
+            let _ = paint_layer(&painter, layer, view);
         }
     }
 
@@ -286,112 +254,6 @@ fn cursor(editor: &Editor, response: &eframe::egui::Response, view: View) -> Opt
             }
         }
     })
-}
-
-fn paint_layer(ui: &Ui, painter: &Painter, layer: &Layer, view: View) {
-    let mut painter = painter.clone();
-    painter.multiply_opacity(layer.opacity / 100.0);
-    match &layer.kind {
-        LayerKind::Text(text) => paint_text(&painter, layer, text, view),
-        LayerKind::Image(image) => paint_image(ui, &painter, layer, image, view),
-    }
-}
-
-fn paint_image(ui: &Ui, painter: &Painter, layer: &Layer, image: &ImageLayer, view: View) {
-    let rect = view.rect(layer.rect);
-    let mut uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-    if image.flip_horizontal {
-        std::mem::swap(&mut uv.min.x, &mut uv.max.x);
-    }
-    if image.flip_vertical {
-        std::mem::swap(&mut uv.min.y, &mut uv.max.y);
-    }
-    let texture = Image::from_bytes(image.uri, image.bytes).load_for_size(ui.ctx(), rect.size());
-    if let Ok(texture) = texture
-        && let Some(id) = texture.texture_id()
-    {
-        let mut mesh = eframe::egui::Mesh::with_texture(id);
-        mesh.add_rect_with_uv(rect, uv, Color32::WHITE);
-        mesh.rotate(
-            eframe::emath::Rot2::from_angle(layer.radians()),
-            rect.center(),
-        );
-        painter.add(Shape::mesh(mesh));
-    }
-}
-
-fn paint_text(painter: &Painter, layer: &Layer, text: &TextLayer, view: View) {
-    let rect = view.rect(layer.rect);
-    let size = text.size * view.scale;
-    let galley = layout_text(painter, text, size, rect.width());
-    let x = match horizontal_align(text.align) {
-        Align::Min => rect.left(),
-        Align::Center => rect.center().x,
-        Align::Max => rect.right(),
-    };
-    let top_left = pos2(x, rect.center().y - galley.size().y / 2.0);
-
-    let stamp = |offset: Vec2, color: Color32| {
-        let mut shape = TextShape::new(
-            rotate(top_left + offset, rect.center(), layer.radians()),
-            galley.clone(),
-            color,
-        );
-        shape.angle = layer.radians();
-        painter.add(shape);
-    };
-
-    // egui can't stroke text, so the outline is made of copies around the fill.
-    let boldness = if text.bold { size * 0.03 } else { 0.0 };
-    let outline = text.outline_width * view.scale;
-    if outline > 0.0 {
-        const COPIES: usize = 24;
-        for step in 0..COPIES {
-            let angle = step as f32 / COPIES as f32 * std::f32::consts::TAU;
-            stamp((outline + boldness) * Vec2::angled(angle), text.outline);
-        }
-    }
-    if text.bold {
-        for step in 0..8 {
-            let angle = step as f32 / 8.0 * std::f32::consts::TAU;
-            stamp(boldness * Vec2::angled(angle), text.fill);
-        }
-    }
-    stamp(Vec2::ZERO, text.fill);
-}
-
-/// The height a text box needs for all its lines, in canvas pixels. Measures the text
-/// at the size it is painted, so that the lines break in the same places.
-fn text_box_height(painter: &Painter, text: &TextLayer, width: f32, view: View) -> f32 {
-    let galley = layout_text(painter, text, text.size * view.scale, width * view.scale);
-    let first_line = galley.rows.first().map_or(0.0, |row| row.height());
-    TextLayer::line_box_height(text.size) + (galley.size().y - first_line) / view.scale
-}
-
-fn layout_text(painter: &Painter, text: &TextLayer, size: f32, width: f32) -> Arc<Galley> {
-    let mut job = LayoutJob::single_section(text.text.clone(), text_format(text, size));
-    job.wrap.max_width = width;
-    job.halign = horizontal_align(text.align);
-    job.justify = text.align == TextAlign::Justify;
-    painter.layout_job(job)
-}
-
-/// Where lines that aren't stretched go.
-fn horizontal_align(align: TextAlign) -> Align {
-    match align {
-        TextAlign::Left | TextAlign::Justify => Align::Min,
-        TextAlign::Center => Align::Center,
-        TextAlign::Right => Align::Max,
-    }
-}
-
-fn text_format(text: &TextLayer, size: f32) -> TextFormat {
-    TextFormat {
-        font_id: text.font.id(size),
-        color: Color32::PLACEHOLDER,
-        italics: text.italic,
-        ..Default::default()
-    }
 }
 
 fn paint_selection(ui: &Ui, layer: &Layer, view: View) {

@@ -3,6 +3,7 @@
 pub mod app;
 pub mod components;
 pub mod editor;
+pub mod export;
 pub mod fonts;
 pub mod icons;
 pub mod settings;

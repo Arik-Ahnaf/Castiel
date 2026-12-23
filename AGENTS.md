@@ -22,8 +22,8 @@ Castiel is an open-source (MIT) desktop meme maker. Users paste, drop, or browse
 | Windowing | winit, through eframe | 0.30.13 |
 | Build tool | cargo | bundled with Rust |
 | Testing | `cargo test`, with egui_kittest for the UI | 0.38.1 |
-| File dialogs | rfd (suggested) | 0.18.0 |
-| Clipboard | arboard (suggested) | 3.7.0 |
+| File dialogs | rfd | 0.18.0 |
+| Clipboard | arboard | 3.7.0 |
 | OS keychain | keyring (suggested) | 4.2.0 |
 | HTTP client and async runtime | TBD | |
 | CI and releases | GitHub Actions, GitHub Releases | |
