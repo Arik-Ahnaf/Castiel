@@ -1,18 +1,10 @@
-# Builds the Windows installer. A tag such as v0.1.0 also puts it in a draft release.
+# Builds the Windows installer, only when asked: started by hand, or by a tag such as
+# v0.1.0, which also puts the installer in a draft release.
 name: Windows installer
 
 on:
   push:
     tags: ["v*"]
-  pull_request:
-    paths:
-      - .cargo/**
-      - .github/workflows/windows.yml
-      - assets/**
-      - build.rs
-      - Cargo.*
-      - packaging/windows/**
-      - src/**
   workflow_dispatch:
 
 permissions:

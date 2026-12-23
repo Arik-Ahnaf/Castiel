@@ -1,9 +1,11 @@
-//! Builds the Lovelo font into the app if its file is in `assets/fonts`. The font can't be
-//! in the repository, see `PACKAGING.md`.
+//! Builds the Lovelo font into the app if its file is in `assets/fonts`, since the font can't
+//! be in the repository (see `PACKAGING.md`). On Windows, also gives the program its icon.
 
 use std::path::{Path, PathBuf};
 
 const FOLDER: &str = "assets/fonts";
+#[cfg(windows)]
+const ICON: &str = "assets/icons/logo.ico";
 
 fn main() {
     println!("cargo::rerun-if-changed={FOLDER}");
@@ -12,6 +14,15 @@ fn main() {
         let output = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("lovelo");
         std::fs::copy(font, output).unwrap();
         println!("cargo::rustc-cfg=bundled_lovelo");
+    }
+
+    #[cfg(windows)]
+    {
+        println!("cargo::rerun-if-changed={ICON}");
+        let mut resource = winresource::WindowsResource::new();
+        resource.set_icon(ICON).set("ProductName", "Castiel");
+        resource.set("FileDescription", "Castiel");
+        resource.compile().unwrap();
     }
 }
 

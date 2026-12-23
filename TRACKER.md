@@ -74,4 +74,10 @@
 - **What:** GitHub Actions builds an NSIS installer for Windows 11. It installs for the current user without an administrator, adds a Start menu shortcut and an uninstaller, and supports silent updates (`/S`, `/RELAUNCH`). A version tag puts it in a draft release. Lovelo is built into the app when its file is in `assets/fonts`; CI gets it from a secret. The C++ runtime is linked statically, because Windows doesn't include it.
 - **Files:** packaging/windows/castiel.nsi, .github/workflows/windows.yml, .cargo/config.toml, build.rs, src/fonts.rs
 - **Verified:** On a Windows runner with software OpenGL: installing by hand and silently, starting from the shortcut, the message shown while the app is running, and a silent update with a restart. `cargo test` passes with and without the font built in. Not tried on a Windows 11 PC, and the draft release step has not run yet.
-- **Limitations:** The installer isn't signed, so SmartScreen may warn about it. The app has no icon yet, so Windows shows a blank one.
+- **Limitations:** The installer isn't signed, so SmartScreen may warn about it.
+
+## 2026-12-23 13:27 +06 — App logo
+- **What:** The logo is the icon of the program, its windows, the installer, and the uninstaller. The Windows workflow no longer runs for pull requests, only by hand or for a version tag.
+- **Files:** assets/icons/logo.svg, assets/icons/logo.ico, assets/icons/logo.png, build.rs, src/main.rs, packaging/windows/castiel.nsi, .github/workflows/windows.yml
+- **Verified:** `cargo test`, clippy, and fmt pass on Linux. No Windows build was made with the icon yet, at the project owner's request.
+- **Limitations:** On Wayland the icon comes from a desktop file, which doesn't exist until the Arch package does.

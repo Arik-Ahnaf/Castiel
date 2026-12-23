@@ -34,6 +34,8 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "FileDescription" "Castiel installer"
 VIAddVersionKey "LegalCopyright" "MIT License"
 
+!define MUI_ICON "assets\icons\logo.ico"
+!define MUI_UNICON "assets\icons\logo.ico"
 !define MUI_ABORTWARNING
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES

@@ -16,7 +16,7 @@ All three are built by GitHub Actions. Only the [Windows workflow](.github/workf
 
 - **Update signature:** scheme and key storage. An Ed25519 scheme such as minisign is suggested, with the public key built into the app and the private key in a GitHub Actions secret.
 - **Windows code signing:** whether to buy a certificate. Unsigned installers can trigger SmartScreen warnings. This is separate from the update signature.
-- **Lovelo font files:** Fontfabric's [free font license](https://www.fontfabric.com/fontfabric-commercial-eula-for-free-fonts/) allows embedding in software but prohibits redistributing the fonts themselves. Committing the font file to this public repository may count as redistribution. The app therefore gets the font at build time: CI takes it from the `LOVELO_FONT` secret, an `xz` file in base64. Still confirm with Fontfabric before the first release. The MIT license does not cover the font.
+- **Lovelo font files:** Fontfabric's [free font license](https://www.fontfabric.com/fontfabric-commercial-eula-for-free-fonts/) allows embedding in software but prohibits redistributing the fonts themselves. Committing the font file to this public repository may count as redistribution. The app therefore gets the font at build time: CI takes it from the `LOVELO_FONT` secret, an `xz` file in base64. The project owner handles the license before the first release. The MIT license does not cover the font.
 
 ## Before You Package
 
@@ -28,7 +28,7 @@ All three are built by GitHub Actions. Only the [Windows workflow](.github/workf
 
 ### Windows
 
-Every pull request that changes the app builds an installer, which can be downloaded from the workflow run. For a release, push a tag with the version in `Cargo.toml`, such as `v0.1.0`. This adds `castiel-<version>-windows-x64-setup.exe` to a draft GitHub Release, which the project owner publishes.
+Builds only run when asked for. To build an installer without a release, start the workflow with `gh workflow run windows.yml --ref <branch>` and download it from the run; this works once the workflow is on `main`. For a release, push a tag with the version in `Cargo.toml`, such as `v0.1.0`. This adds `castiel-<version>-windows-x64-setup.exe` to a draft GitHub Release, which the project owner publishes.
 
 To build it by hand on Windows, with NSIS installed:
 
