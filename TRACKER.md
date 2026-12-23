@@ -40,3 +40,14 @@
 - **What:** Arrow keys move the selected layer by 1 canvas pixel, or 10 with Shift. Locked and hidden layers stay put, and the keys keep their usual meaning while a text or number field is in use.
 - **Files:** src/editor/mod.rs, src/editor/document.rs, tests/screens.rs
 - **Verified:** `cargo test`, clippy, and fmt pass. Not tried in a live window or on Windows.
+
+## 2026-12-23 09:10 +06 — Alignment menus in the text toolbar
+- **What:** Reworked the text toolbar to the updated design. Text alignment is now a justify button with a menu for left, center, and right, and text boxes can be aligned with the canvas through an align-left button with a menu for the other five. Added justified text and the `split_button` component.
+- **Files:** src/editor/toolbar.rs, src/editor/document.rs, src/editor/canvas.rs, src/components/split_button.rs, src/components/icon_button.rs, tests/screens.rs
+- **Verified:** `cargo test`, clippy, and fmt pass. The rendered toolbar and both open menus were compared with the design through figcraft. Not tried in a live window or on Windows.
+- **Limitations:** The design does not say what the main text alignment button does; justify was chosen from its icon. Justified text is shown left-aligned while it is being typed.
+
+## 2026-12-23 09:15 +06 — Alignment buttons remember the last choice
+- **What:** The two main alignment buttons in the text toolbar start as center and then show the alignment used last, on any layer, until the app closes. Their menus hold the remaining options, so justify moved into the text menu.
+- **Files:** src/editor/toolbar.rs, src/editor/mod.rs, src/editor/document.rs, tests/screens.rs
+- **Verified:** `cargo test`, clippy, and fmt pass, and the rendered toolbar was checked. Not tried in a live window or on Windows.

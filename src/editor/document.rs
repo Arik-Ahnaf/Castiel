@@ -1,6 +1,6 @@
 //! The meme being edited: a canvas and its layers. Nothing here draws anything.
 
-use eframe::egui::{Align, Color32, Pos2, Rect, Vec2, pos2, vec2};
+use eframe::egui::{Color32, Pos2, Rect, Vec2, pos2, vec2};
 
 use crate::fonts::FontChoice;
 
@@ -42,7 +42,7 @@ pub struct TextLayer {
     pub size: f32,
     pub bold: bool,
     pub italic: bool,
-    pub align: Align,
+    pub align: TextAlign,
     pub fill: Color32,
     pub outline: Color32,
     pub outline_width: f32,
@@ -67,10 +67,22 @@ pub enum LayerAction {
     Delete,
 }
 
+/// How the lines of a text layer sit in its box.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextAlign {
+    Left,
+    #[default]
+    Center,
+    Right,
+    /// Stretches every line but the last to the full width.
+    Justify,
+}
+
 /// Where to line a layer up with the canvas.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CanvasAlign {
     Left,
+    #[default]
     Center,
     Right,
     Top,
@@ -213,7 +225,7 @@ impl Document {
                 size,
                 bold: false,
                 italic: false,
-                align: Align::Center,
+                align: TextAlign::Center,
                 fill: Color32::WHITE,
                 outline: Color32::from_rgb(0x3F, 0x38, 0x57),
                 outline_width: size / 8.0,

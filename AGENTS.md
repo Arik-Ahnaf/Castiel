@@ -32,7 +32,7 @@ Castiel is an open-source (MIT) desktop meme maker. Users paste, drop, or browse
 
 **Process**
 - The design is the source of truth for visuals. Read it through the figcraft MCP before writing UI code, and compare each finished screen against it.
-- These requirements override the design: no stickers (the design has a sticker layer), Lovelo as the default caption font (the settings screens show Impact), a Copy button beside Export (not drawn), memegen.link in place of Reddit, and a Giphy API key field in settings (not drawn).
+- These requirements override the design: no stickers (the design has a sticker layer), Lovelo as the default caption font (the settings screens show Impact), a Copy button beside Export (not drawn), memegen.link in place of Reddit, a Giphy API key field in settings (not drawn), and main alignment buttons that start as center and then show the last used alignment (the design shows justify and align left).
 - Build in this order: editor, export, browse, settings, packaging and updater. Run the [tests](BUILD.md#acceptance-tests) after each stage.
 
 **Architecture**

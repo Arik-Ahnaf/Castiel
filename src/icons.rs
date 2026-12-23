@@ -54,6 +54,7 @@ icons! {
     Tag => "tag",
     Text => "text",
     TextAlignCenter => "text-align-center",
+    TextAlignJustify => "text-align-justify",
     TextAlignLeft => "text-align-left",
     TextAlignRight => "text-align-right",
     Trash => "trash",
