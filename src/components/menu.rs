@@ -9,6 +9,7 @@ use crate::theme::{Theme, shadow};
 
 const ITEM_SIZE: Vec2 = vec2(148.0, 24.0);
 const ITEM_RADIUS: u8 = 2;
+const OPTION_INSET: f32 = 6.0;
 
 pub(super) fn menu_frame(theme: Theme) -> Frame {
     Frame::new()
@@ -50,6 +51,15 @@ pub fn menu_divider(ui: &mut Ui) {
     ui.painter().rect_filled(rect, 0, theme.panel);
 }
 
+/// The width an option needs to show its whole label.
+pub(super) fn option_width(ui: &Ui, label: &str) -> f32 {
+    let font = FontId::proportional(text_size::MEDIUM);
+    let text = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER);
+    (text.size().x + 2.0 * OPTION_INSET).ceil()
+}
+
 /// One option in a dropdown's list.
 pub(super) fn option_row(ui: &mut Ui, label: &str, selected: bool, width: f32) -> Response {
     let theme = Theme::of(ui.ctx());
@@ -58,7 +68,15 @@ pub(super) fn option_row(ui: &mut Ui, label: &str, selected: bool, width: f32) -
     } else {
         Color32::TRANSPARENT
     };
-    row(ui, label, vec2(width, ITEM_SIZE.y), 6.0, fill, selected).1
+    row(
+        ui,
+        label,
+        vec2(width, ITEM_SIZE.y),
+        OPTION_INSET,
+        fill,
+        selected,
+    )
+    .1
 }
 
 fn row(

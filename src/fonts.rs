@@ -4,6 +4,8 @@
 //! If its file is in `assets/fonts` when the app is built, it is built into the app.
 //! Otherwise it is looked up in the system font folders at startup, and when it is
 //! missing there too, egui's built-in font is used instead.
+//!
+//! The fonts in `assets/fonts/open` are always built in, so that every system has them.
 
 #[cfg(not(bundled_lovelo))]
 use std::path::{Path, PathBuf};
@@ -12,24 +14,63 @@ use std::sync::Arc;
 use eframe::egui::{Context, FontData, FontDefinitions, FontFamily, FontId, FontTweak};
 
 const LOVELO: &str = "Lovelo";
-const BUILT_IN: &str = "Built-in";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FontChoice {
     #[default]
     Lovelo,
+    Anton,
+    Arimo,
+    BebasNeue,
+    ComicRelief,
+    Cousine,
+    Tinos,
     BuiltIn,
 }
 
 impl FontChoice {
-    pub const ALL: [(Self, &str); 2] = [(Self::Lovelo, LOVELO), (Self::BuiltIn, BUILT_IN)];
+    /// All fonts with their names, in the order of the menus.
+    pub const ALL: [(Self, &str); 8] = [
+        (Self::Lovelo, LOVELO),
+        (Self::Anton, "Anton"),
+        (Self::Arimo, "Arimo"),
+        (Self::BebasNeue, "Bebas Neue"),
+        (Self::ComicRelief, "Comic Relief"),
+        (Self::Cousine, "Cousine"),
+        (Self::Tinos, "Tinos"),
+        (Self::BuiltIn, "Built-in"),
+    ];
 
     pub fn id(self, size: f32) -> FontId {
-        let name = match self {
-            Self::Lovelo => LOVELO,
-            Self::BuiltIn => BUILT_IN,
+        FontId::new(size, self.family())
+    }
+
+    fn family(self) -> FontFamily {
+        let name = Self::ALL.iter().find(|(font, _)| *font == self);
+        FontFamily::Name(name.map_or(LOVELO, |(_, name)| name).into())
+    }
+
+    /// The font's file, or `None` if only egui's built-in font is available.
+    fn load(self) -> Option<FontData> {
+        let bytes: &'static [u8] = match self {
+            Self::Lovelo => {
+                return load_lovelo().map(|data| {
+                    data.tweak(FontTweak {
+                        // Lovelo is all capitals, so center the capitals in the row.
+                        y_offset_factor: 0.107,
+                        ..Default::default()
+                    })
+                });
+            }
+            Self::Anton => include_bytes!("../assets/fonts/open/Anton-Regular.ttf"),
+            Self::Arimo => include_bytes!("../assets/fonts/open/Arimo[wght].ttf"),
+            Self::BebasNeue => include_bytes!("../assets/fonts/open/BebasNeue-Regular.ttf"),
+            Self::ComicRelief => include_bytes!("../assets/fonts/open/ComicRelief-Regular.ttf"),
+            Self::Cousine => include_bytes!("../assets/fonts/open/Cousine-Regular.ttf"),
+            Self::Tinos => include_bytes!("../assets/fonts/open/Tinos-Regular.ttf"),
+            Self::BuiltIn => return None,
         };
-        FontId::new(size, FontFamily::Name(name.into()))
+        Some(FontData::from_static(bytes))
     }
 }
 
@@ -37,29 +78,20 @@ impl FontChoice {
 pub fn install(ctx: &Context, ui_font: FontChoice) {
     let mut fonts = FontDefinitions::default();
     let built_in = fonts.families[&FontFamily::Proportional].clone();
-    let mut lovelo = built_in.clone();
-
-    if let Some(data) = load_lovelo() {
-        let data = data.tweak(FontTweak {
-            // Lovelo is all capitals, so center the capitals in the row.
-            y_offset_factor: 0.107,
-            ..Default::default()
-        });
-        fonts.font_data.insert(LOVELO.to_owned(), Arc::new(data));
-        lovelo.insert(0, LOVELO.to_owned());
+    for (font, name) in FontChoice::ALL {
+        // The built-in fonts step in for missing letters.
+        let mut family = built_in.clone();
+        if let Some(data) = font.load() {
+            fonts.font_data.insert(name.to_owned(), Arc::new(data));
+            family.insert(0, name.to_owned());
+        }
+        if font == ui_font {
+            fonts
+                .families
+                .insert(FontFamily::Proportional, family.clone());
+        }
+        fonts.families.insert(font.family(), family);
     }
-
-    let ui_family = match ui_font {
-        FontChoice::Lovelo => lovelo.clone(),
-        FontChoice::BuiltIn => built_in.clone(),
-    };
-    fonts.families.insert(FontFamily::Proportional, ui_family);
-    fonts
-        .families
-        .insert(FontFamily::Name(LOVELO.into()), lovelo);
-    fonts
-        .families
-        .insert(FontFamily::Name(BUILT_IN.into()), built_in);
     ctx.set_fonts(fonts);
 }
 

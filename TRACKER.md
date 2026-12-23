@@ -111,3 +111,9 @@
 - **Files:** src/window.rs, src/app.rs, src/theme.rs, themes/, tests/screens.rs
 - **Verified:** `cargo test`, clippy, and fmt pass on Linux, and the rendered corner matches the design's position and size in the saved file. A test checks that pressing the grip asks the system to resize the window. Resizing was not tried in a live window or on Windows.
 - **Limitations:** The dark theme's grip color is not from the design. `render_screens` ran out of graphics memory partway through on this machine.
+
+## 2026-12-23 21:37 +06 — Common fonts built into the app
+- **What:** Windows and Arch share no default fonts, so Anton, Arimo, Bebas Neue, Comic Relief, Cousine, and Tinos are built into the app under the SIL Open Font License. They are in the toolbar's font menu and in both font settings. Dropdown lists are now as wide as their longest option, and a chosen name that is too long ends with an ellipsis.
+- **Files:** assets/fonts/open/, src/fonts.rs, src/components/dropdown.rs, src/components/menu.rs, packaging/windows/castiel.nsi, PACKAGING.md, tests/screens.rs
+- **Verified:** `cargo test`, clippy, and fmt pass on Linux. A test picks every font in the menu and checks that the exported text differs. The menu and the captions were looked at in rendered screens. The installer change was not built.
+- **Limitations:** Adds 1.6 MB of font files to the program. Bold and italic are still drawn by the app, not taken from the fonts.

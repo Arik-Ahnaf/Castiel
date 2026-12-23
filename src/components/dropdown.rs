@@ -1,8 +1,10 @@
 use eframe::egui::{
-    Align2, FontId, Popup, Rect, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
+    FontId, Popup, Rect, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2,
+    text::{LayoutJob, TextWrapping},
+    vec2,
 };
 
-use super::menu::{menu_frame, option_row};
+use super::menu::{menu_frame, option_row, option_width};
 use super::{BORDER, RADIUS, text_size};
 use crate::icons::Icon;
 use crate::theme::Theme;
@@ -68,26 +70,31 @@ impl<'a, T: Copy + PartialEq> Dropdown<'a, T> {
             ),
             Vec2::splat(14.0),
         );
-        let text_area = Rect::from_min_max(rect.min, pos2(arrow.left(), rect.bottom()));
-        ui.painter().with_clip_rect(text_area).text(
-            pos2(rect.left() + inset, rect.center().y),
-            Align2::LEFT_CENTER,
-            current,
+        let mut job = LayoutJob::simple_singleline(
+            current.to_owned(),
             FontId::proportional(font_size),
             theme.ink,
         );
+        // A name that is too long ends with an ellipsis.
+        job.wrap = TextWrapping::truncate_at_width(arrow.left() - rect.left() - inset);
+        let galley = ui.painter().layout_job(job);
+        let text_pos = pos2(rect.left() + inset, rect.center().y - galley.size().y / 2.0);
+        ui.painter().galley(text_pos, galley, theme.ink);
         Icon::ArrowDown.paint(ui, arrow, theme.ink);
 
+        let names = self.options.iter().map(|(_, name)| *name);
+        let row_width = names
+            .map(|name| option_width(ui, name))
+            .fold(size.x - 12.0, f32::max);
         let mut changed = false;
         Popup::menu(&response)
             .frame(menu_frame(theme))
             .gap(4.0)
-            .width(size.x)
+            .width(row_width + 12.0)
             .show(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 for (option, name) in self.options {
-                    let width = size.x - 12.0;
-                    if option_row(ui, name, option == value, width).clicked() {
+                    if option_row(ui, name, option == value, row_width).clicked() {
                         changed = option != value;
                         *value = *option;
                     }
