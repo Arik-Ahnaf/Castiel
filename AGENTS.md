@@ -8,7 +8,7 @@ Castiel is an open-source (MIT) desktop meme maker. Users paste, drop, or browse
 
 | Target | Minimum version | Architecture | Notes |
 |---|---|---|---|
-| Windows | TBD (10 22H2 suggested) | x64 | Primary target |
+| Windows | 11 | x64 | Primary target |
 | Arch Linux, Wayland | Rolling | x64 | Second target; also ships as an AppImage |
 
 ## Tech Stack

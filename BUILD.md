@@ -21,7 +21,7 @@ cd Castiel
 
 The app needs no environment variables. `.env` holds `GITHUB_PAT` for repository access only; keep it out of git. Users enter the Giphy key in the app's settings.
 
-The app uses the Lovelo font when it is installed on the system, or when the font file is in `assets/fonts/`, which git ignores. Otherwise it uses egui's built-in font. Never commit the font file; see [PACKAGING.md](PACKAGING.md#open-decisions).
+If the Lovelo font file is in `assets/fonts/`, which git ignores, it is built into the app. Otherwise the app uses Lovelo when it is installed on the system. Without either, it uses egui's built-in font. Never commit the font file; see [PACKAGING.md](PACKAGING.md#open-decisions).
 
 ## Run in Development
 

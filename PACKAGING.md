@@ -1,24 +1,22 @@
 # Packaging
 
-Nothing here is built yet. Packaging is the last stage, after settings.
+Only the Windows installer is built so far.
 
 ## Formats
 
 | Target | Format | Tool | Status |
 |---|---|---|---|
-| Windows x64 | Installer | Undecided (see below) | Planned |
+| Windows 11 x64 | Installer | NSIS, [castiel.nsi](packaging/windows/castiel.nsi) | Works |
 | Arch Linux x64 | `.pkg.tar.zst` | `makepkg` with a `PKGBUILD` | Planned |
 | Linux x64 | AppImage | Undecided: `linuxdeploy` or `appimagetool` | Planned |
 
-All three are built by GitHub Actions. The workflow does not exist yet.
+All three are built by GitHub Actions. Only the [Windows workflow](.github/workflows/windows.yml) exists yet.
 
 ## Open Decisions
 
-- **Windows installer tool:** Inno Setup (suggested), NSIS, or WiX (MSI). It must support unattended upgrades, because the updater runs the new installer.
 - **Update signature key:** the updater verifies [minisign](https://jedisct1.github.io/minisign/) signatures, but no key exists yet. Its public key goes in `PUBLIC_KEY` in `src/update/mod.rs`. Where to keep the private key is undecided; a GitHub Actions secret is suggested. Until then the updater only opens the release's page.
 - **Windows code signing:** whether to buy a certificate. Unsigned installers can trigger SmartScreen warnings. This is separate from the update signature.
-- **Lovelo font files:** Fontfabric's [free font license](https://www.fontfabric.com/fontfabric-commercial-eula-for-free-fonts/) allows embedding in software but prohibits redistributing the fonts themselves. Committing the font file to this public repository may count as redistribution. Confirm with Fontfabric, or have CI supply the file, before committing it. The MIT license does not cover the font.
-- **Minimum Windows version.**
+- **Lovelo font files:** Fontfabric's [free font license](https://www.fontfabric.com/fontfabric-commercial-eula-for-free-fonts/) allows embedding in software but prohibits redistributing the fonts themselves. Committing the font file to this public repository may count as redistribution. The app therefore gets the font at build time: CI takes it from the `LOVELO_FONT` secret, an `xz` file in base64. The project owner handles the license before the first release. The MIT license does not cover the font.
 
 ## Before You Package
 
@@ -28,6 +26,23 @@ All three are built by GitHub Actions. The workflow does not exist yet.
 
 ## Package
 
+### Windows
+
+Builds only run when asked for. To build an installer without a release, start the workflow with `gh workflow run windows.yml --ref <branch>` and download it from the run; this works once the workflow is on `main`. For a release, push a tag with the version in `Cargo.toml`, such as `v0.1.0`. This adds `castiel-<version>-windows-x64-setup.exe` to a draft GitHub Release, which the project owner publishes.
+
+To build it by hand on Windows, with NSIS installed:
+
+```bash
+cargo build --release
+makensis -DVERSION=<version> packaging/windows/castiel.nsi
+```
+
+The installer needs no administrator, because it installs to `%LOCALAPPDATA%\Programs\Castiel`. With `/S` it shows no windows and waits up to 30 seconds for the app to close; adding `/RELAUNCH` starts the app afterwards. It exits with 2 if the app was still running, and 3 before Windows 11.
+
+To replace the font in CI: `xz -9e -c Lovelo-Black.ttf | base64 -w0 | gh secret set LOVELO_FONT`.
+
+### Arch
+
 Planned, once a `PKGBUILD` exists, on Arch or in an Arch container and not as root:
 
 ```bash
@@ -36,7 +51,7 @@ makepkg -f
 
 Output: `castiel-<version>-<release>-x86_64.pkg.tar.zst`
 
-Add the Windows and AppImage commands here when their tools are chosen.
+Add the AppImage commands here when its tool is chosen.
 
 ## Signing
 
