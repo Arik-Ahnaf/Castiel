@@ -13,7 +13,7 @@ use crate::fonts::FontChoice;
 use crate::icons::Icon;
 use crate::theme::Theme;
 
-pub use document::{CanvasAlign, Document, Layer, LayerAction, LayerId, LayerKind};
+pub use document::{CanvasAlign, Document, Layer, LayerAction, LayerId, LayerKind, TextAlign};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tool {

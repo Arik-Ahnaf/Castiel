@@ -1,5 +1,6 @@
 use eframe::egui::{
-    Align2, Color32, FontId, Rect, Response, Role, Sense, Ui, Vec2, Widget, WidgetInfo,
+    Align2, Color32, CornerRadius, FontId, Rect, Response, Role, Sense, Ui, Vec2, Widget,
+    WidgetInfo,
 };
 
 use super::{RADIUS, text_size};
@@ -35,11 +36,12 @@ impl Glyph {
     }
 }
 
-/// A square button with an icon. `label` is its tooltip and accessible name.
+/// A button with an icon. `label` is its tooltip and accessible name.
 pub struct IconButton<'a> {
     glyph: Glyph,
     label: &'a str,
-    size: f32,
+    size: Vec2,
+    corners: CornerRadius,
     selected: bool,
     fill: Option<Color32>,
 }
@@ -54,7 +56,8 @@ impl<'a> IconButton<'a> {
         Self {
             glyph,
             label,
-            size: 24.0,
+            size: Vec2::splat(24.0),
+            corners: RADIUS.into(),
             selected: false,
             fill: None,
         }
@@ -66,8 +69,24 @@ impl<'a> IconButton<'a> {
         self
     }
 
+    /// With another background than the toolbar's buttons.
+    pub fn fill(mut self, fill: Color32) -> Self {
+        self.fill = Some(fill);
+        self
+    }
+
     pub fn size(mut self, size: f32) -> Self {
-        self.size = size;
+        self.size = Vec2::splat(size);
+        self
+    }
+
+    pub fn width(mut self, width: f32) -> Self {
+        self.size.x = width;
+        self
+    }
+
+    pub fn corners(mut self, corners: CornerRadius) -> Self {
+        self.corners = corners;
         self
     }
 
@@ -87,7 +106,7 @@ impl<'a> IconButton<'a> {
 impl Widget for IconButton<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let theme = Theme::of(ui.ctx());
-        let (rect, response) = ui.allocate_exact_size(Vec2::splat(self.size), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(self.size, Sense::click());
         response.widget_info(|| {
             WidgetInfo::selected(Role::Button, ui.is_enabled(), self.selected, self.label)
         });
@@ -97,7 +116,7 @@ impl Widget for IconButton<'_> {
             self.fill.unwrap_or(theme.surface)
         };
         ui.painter()
-            .rect_filled(rect, RADIUS, theme.interactive(fill, &response));
+            .rect_filled(rect, self.corners, theme.interactive(fill, &response));
         self.glyph.paint(ui, rect, theme.ink);
         response.on_hover_text(self.label)
     }

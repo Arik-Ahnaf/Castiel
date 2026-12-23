@@ -1,7 +1,7 @@
 //! Drives the real app without a window, and renders the screens drawn in the design.
 
 use castiel::App;
-use castiel::editor::{LayerKind, Tool};
+use castiel::editor::{LayerKind, TextAlign, Tool};
 use castiel::settings::{Settings, SettingsWindow};
 use castiel::theme::ThemeChoice;
 use eframe::egui::{
@@ -361,6 +361,62 @@ fn the_color_picker_sliders_keep_the_hue() {
     assert_eq!(outline(&harness), Color32::from_rgb(0, 0xFF, 0xFF));
 }
 
+fn text_align(harness: &AppHarness) -> TextAlign {
+    let editor = &harness.state().editor;
+    let layer = editor.document.as_ref().unwrap().layers().last().unwrap();
+    match &layer.kind {
+        LayerKind::Text(text) => text.align,
+        LayerKind::Image(_) => panic!("the demo's top layer is text"),
+    }
+}
+
+#[test]
+fn the_text_can_be_aligned_in_its_box() {
+    let mut harness = app(true);
+    let position = top_layer_position(&harness);
+    assert_eq!(text_align(&harness), TextAlign::Center);
+    for (label, expected) in [
+        ("Align text left", TextAlign::Left),
+        ("Align text right", TextAlign::Right),
+        ("Center text", TextAlign::Center),
+    ] {
+        assert!(harness.query_by_label(label).is_none());
+        harness.get_by_label("More text alignments").click();
+        harness.run();
+        harness.get_by_label(label).click();
+        harness.run();
+        assert_eq!(text_align(&harness), expected);
+    }
+    harness.get_by_label("Justify text").click();
+    harness.run();
+    assert_eq!(text_align(&harness), TextAlign::Justify);
+    assert_eq!(top_layer_position(&harness), position);
+}
+
+#[test]
+fn text_boxes_can_be_aligned_with_the_canvas() {
+    // The box is 238 by 38 on a canvas of 270 by 300.
+    let mut harness = app(true);
+    harness.get_by_label("Align left").click();
+    harness.run();
+    assert_eq!(top_layer_position(&harness), pos2(0.0, 248.0));
+    for (label, expected) in [
+        ("Align right", pos2(32.0, 248.0)),
+        ("Align center", pos2(16.0, 248.0)),
+        ("Align top", pos2(16.0, 0.0)),
+        ("Align middle", pos2(16.0, 131.0)),
+        ("Align bottom", pos2(16.0, 262.0)),
+    ] {
+        assert!(harness.query_by_label(label).is_none());
+        harness.get_by_label("More alignments").click();
+        harness.run();
+        harness.get_by_label(label).click();
+        harness.run();
+        assert_eq!(top_layer_position(&harness), expected, "{label}");
+    }
+    assert_eq!(text_align(&harness), TextAlign::Center);
+}
+
 #[test]
 fn settings_only_apply_after_save() {
     let mut harness = app(false);
@@ -394,6 +450,37 @@ fn render_screens() {
     save(&mut harness, "editor-text");
     right_click(&mut harness, pos2(185.0, 148.0));
     save(&mut harness, "editor-menu");
+
+    for (label, name) in [
+        ("More text alignments", "editor-text-align"),
+        ("More alignments", "editor-layer-align"),
+    ] {
+        let mut harness = app(true);
+        harness.get_by_label(label).click();
+        harness.run();
+        harness.remove_cursor();
+        harness.run();
+        save(&mut harness, name);
+    }
+
+    // Text of more than one line, in each alignment.
+    for align in [
+        TextAlign::Left,
+        TextAlign::Center,
+        TextAlign::Right,
+        TextAlign::Justify,
+    ] {
+        let mut harness = app(true);
+        let document = harness.state_mut().editor.document.as_mut().unwrap();
+        let id = document.layers().last().unwrap().id;
+        if let LayerKind::Text(text) = &mut document.layer_mut(id).unwrap().kind {
+            text.text = "When it works on the very first try today".to_owned();
+            text.align = align;
+        }
+        document.nudge(id, Vec2::new(0.0, -120.0));
+        harness.run();
+        save(&mut harness, &format!("text-{align:?}").to_lowercase());
+    }
 
     let mut harness = app(true);
     open_outline_picker(&mut harness);

@@ -9,7 +9,7 @@ use eframe::egui::{
 };
 use eframe::epaint::TextShape;
 
-use super::document::{ImageLayer, TextLayer, rotate};
+use super::document::{ImageLayer, TextAlign, TextLayer, rotate};
 use super::{Editor, Layer, LayerId, LayerKind, Tool, layer_menu};
 use crate::fonts::FontChoice;
 use crate::icons::Icon;
@@ -323,7 +323,7 @@ fn paint_text(painter: &Painter, layer: &Layer, text: &TextLayer, view: View) {
     let rect = view.rect(layer.rect);
     let size = text.size * view.scale;
     let galley = layout_text(painter, text, size, rect.width());
-    let x = match text.align {
+    let x = match horizontal_align(text.align) {
         Align::Min => rect.left(),
         Align::Center => rect.center().x,
         Align::Max => rect.right(),
@@ -362,8 +362,18 @@ fn paint_text(painter: &Painter, layer: &Layer, text: &TextLayer, view: View) {
 fn layout_text(painter: &Painter, text: &TextLayer, size: f32, width: f32) -> Arc<Galley> {
     let mut job = LayoutJob::single_section(text.text.clone(), text_format(text, size));
     job.wrap.max_width = width;
-    job.halign = text.align;
+    job.halign = horizontal_align(text.align);
+    job.justify = text.align == TextAlign::Justify;
     painter.layout_job(job)
+}
+
+/// Where lines that aren't stretched go.
+fn horizontal_align(align: TextAlign) -> Align {
+    match align {
+        TextAlign::Left | TextAlign::Justify => Align::Min,
+        TextAlign::Center => Align::Center,
+        TextAlign::Right => Align::Max,
+    }
 }
 
 fn text_format(text: &TextLayer, size: f32) -> TextFormat {
@@ -422,7 +432,10 @@ fn edit_text(editor: &mut Editor, ui: &mut Ui, id: LayerId, view: View) {
             TextEdit::multiline(&mut text.text)
                 .id(field_id)
                 .font(text.font.id(size))
-                .align(eframe::egui::Align2([text.align, Align::Center]))
+                .align(eframe::egui::Align2([
+                    horizontal_align(text.align),
+                    Align::Center,
+                ]))
                 .desired_rows(1)
                 .desired_width(rect.width())
                 .frame(Frame::NONE),
