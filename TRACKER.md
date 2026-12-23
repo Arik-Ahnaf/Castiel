@@ -26,7 +26,6 @@
 - **Limitations:** Loading images, export, copy, crop, replace image, undo, snapping, browse, and saving settings are not implemented. The preview draws text with egui, not the shared renderer that export will need, so outlines of transparent text look too solid. Lovelo is loaded from the system, not bundled. The dark palette is not from the design.
 
 ## 2026-12-23 08:00 +06 — Select tool and click-to-place text
-- **What:** Added a select tool to the tools panel for selecting and moving layers. The text tool (button or `T`) now shows the I-beam icon as the cursor and adds the text box centered where the canvas is clicked, then returns to the select tool. Esc leaves the text tool. Moved the icon downloads into the project.
+- **What:** Added a select tool to the tools panel for selecting and moving layers. The text tool (button or `T`) now shows the I-beam icon as the cursor and adds the text box centered where the canvas is clicked, then returns to the select tool. Esc leaves the text tool. Added the pointer and I-beam icons.
 - **Files:** src/editor/, src/icons.rs, assets/icons/, tests/screens.rs
 - **Verified:** `cargo test`, clippy, and fmt pass, and the rendered screens were checked. The cursor was not tried on a real desktop, and the design was not compared because figcraft was unavailable.
-- **Limitations:** The icons in `assets/icons/originals/` are kept as source files and are not loaded by the app.
