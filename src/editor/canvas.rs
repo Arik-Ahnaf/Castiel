@@ -89,9 +89,10 @@ pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect, caption_font: FontChoi
         handle_pointer(editor, ui, &response, view);
     }
 
-    let Some(document) = &editor.document else {
+    let Some(document) = &mut editor.document else {
         return;
     };
+    document.fit_text_boxes(|text, width| text_box_height(ui.painter(), text, width, view));
     ui.painter().rect_filled(canvas, 4, Color32::WHITE);
     let painter = ui.painter().with_clip_rect(canvas.intersect(area));
     for layer in document.layers() {
@@ -357,6 +358,14 @@ fn paint_text(painter: &Painter, layer: &Layer, text: &TextLayer, view: View) {
         }
     }
     stamp(Vec2::ZERO, text.fill);
+}
+
+/// The height a text box needs for all its lines, in canvas pixels. Measures the text
+/// at the size it is painted, so that the lines break in the same places.
+fn text_box_height(painter: &Painter, text: &TextLayer, width: f32, view: View) -> f32 {
+    let galley = layout_text(painter, text, text.size * view.scale, width * view.scale);
+    let first_line = galley.rows.first().map_or(0.0, |row| row.height());
+    TextLayer::line_box_height(text.size) + (galley.size().y - first_line) / view.scale
 }
 
 fn layout_text(painter: &Painter, text: &TextLayer, size: f32, width: f32) -> Arc<Galley> {

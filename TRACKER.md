@@ -51,3 +51,9 @@
 - **What:** The two main alignment buttons in the text toolbar start as center and then show the alignment used last, on any layer, until the app closes. Their menus hold the remaining options, so justify moved into the text menu.
 - **Files:** src/editor/toolbar.rs, src/editor/mod.rs, src/editor/document.rs, tests/screens.rs
 - **Verified:** `cargo test`, clippy, and fmt pass, and the rendered toolbar was checked. Not tried in a live window or on Windows.
+
+## 2026-12-23 09:34 +06 — Text boxes fit their text
+- **What:** The height of a text box now follows its text, for typed and wrapped lines, while typing, and when the font, size, or width changes. The top left corner stays in place. Before, the height never changed and extra lines spilled out of the box.
+- **Files:** src/editor/canvas.rs, src/editor/document.rs, tests/screens.rs
+- **Verified:** `cargo test`, clippy, and fmt pass, and the rendered screens were checked. Not tried in a live window or on Windows; the design was not compared because figcraft was unavailable.
+- **Limitations:** Text near the bottom of the canvas can grow past its edge, where it is cut off.
