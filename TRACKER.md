@@ -123,3 +123,9 @@
 - **Files:** src/settings_file.rs, src/settings.rs, src/app.rs, src/update/mod.rs, src/shortcut.rs, packaging/windows/castiel.nsi, tests/screens.rs
 - **Verified:** `cargo test`, clippy, and fmt pass on Linux. Tests cover saving, starting again with saved settings, missing and bad files, and choosing the folder. The app was not started on a desktop, and the Windows installer change was not built.
 - **Limitations:** The two old files are not read; the app was never released, and none existed on the project owner's computer. One invalid value makes the app use the defaults for all settings, with a message.
+
+## 2026-12-23 21:59 +06 — Arch package and AppImage
+- **What:** `packaging/linux/build.sh` builds the Arch package with a new `PKGBUILD`, and the AppImage with `appimagetool`, into `dist/`. The AppImage is compiled in an Ubuntu 22.04 container, so that it runs with glibc 2.35 and newer. Both contain Lovelo, the bundled fonts' license, the desktop file, and the icons.
+- **Files:** packaging/linux/PKGBUILD, packaging/linux/build.sh, .gitignore, PACKAGING.md
+- **Verified:** Both packages were built. Their contents, needed libraries, and built-in font were checked. Both programs start as far as looking for a display, the AppImage in an Ubuntu 22.04 container.
+- **Limitations:** Neither was installed or opened on a desktop. They are not signed, and GitHub Actions doesn't build them yet.

@@ -1,16 +1,14 @@
 # Packaging
 
-Only the Windows installer is built so far.
-
 ## Formats
 
 | Target | Format | Tool | Status |
 |---|---|---|---|
 | Windows 11 x64 | Installer | NSIS, [castiel.nsi](packaging/windows/castiel.nsi) | Works |
-| Arch Linux x64 | `.pkg.tar.zst` | `makepkg` with a `PKGBUILD` | Planned |
-| Linux x64 | AppImage | Undecided: `linuxdeploy` or `appimagetool` | Planned |
+| Arch Linux x64 | `.pkg.tar.zst` | `makepkg`, [PKGBUILD](packaging/linux/PKGBUILD) | Works |
+| Linux x64 | AppImage | `appimagetool`, [build.sh](packaging/linux/build.sh) | Works |
 
-All three are built by GitHub Actions. Only the [Windows workflow](.github/workflows/windows.yml) exists yet.
+GitHub Actions builds the Windows installer with the [Windows workflow](.github/workflows/windows.yml). The Linux packages are built by hand so far, into `dist/`, which git ignores.
 
 ## Open Decisions
 
@@ -25,7 +23,7 @@ The fonts in `assets/fonts/open` are built into the app under the SIL Open Font 
 
 1. Make a release build as described in [BUILD.md](BUILD.md#release-build).
 2. Bump the version in `Cargo.toml`, and keep `pkgver` in the `PKGBUILD` equal to it.
-3. Build the AppImage on the oldest Linux runner that works, since it will not run on systems with an older glibc than the build machine.
+3. For the Linux packages, put `Lovelo-Black.ttf` in `assets/fonts/`. Without it, they use egui's built-in font.
 
 ## Package
 
@@ -44,17 +42,18 @@ The installer needs no administrator, because it installs to `%LOCALAPPDATA%\Pro
 
 To replace the font in CI: `xz -9e -c Lovelo-Black.ttf | base64 -w0 | gh secret set LOVELO_FONT`.
 
-### Arch
+### Arch and AppImage
 
-Planned, once a `PKGBUILD` exists, on Arch or in an Arch container and not as root:
+On Arch, not as root:
 
 ```bash
-makepkg -f
+packaging/linux/build.sh
 ```
 
-Output: `castiel-<version>-<release>-x86_64.pkg.tar.zst`
+Add `arch` or `appimage` to build only one of them. Output in `dist/`: `castiel-<version>-<release>-x86_64.pkg.tar.zst` and `castiel-<version>-x86_64.AppImage`. Neither is signed.
 
-Add the AppImage commands here when its tool is chosen.
+- **Arch package:** `makepkg` packages the current checkout. If Rust isn't installed through pacman, the script skips makepkg's dependency check.
+- **AppImage:** needs Docker. An AppImage doesn't run with an older glibc than it was built with, so it is compiled in an Ubuntu 22.04 container (glibc 2.35) with the Rust toolchain of the host. The script downloads fixed versions of `appimagetool` and the AppImage runtime, and checks their SHA-256 sums. The graphics, Wayland, X11, and fontconfig libraries come from the user's system.
 
 ## Signing
 
