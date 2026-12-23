@@ -1,9 +1,11 @@
 //! Font setup.
 //!
-//! Lovelo is not bundled, because its license may not allow redistributing it.
-//! It is looked up in `assets/fonts` and the system font folders at startup.
-//! When it is missing, egui's built-in font is used instead.
+//! Lovelo can't be in the repository, because its license may not allow redistributing it.
+//! If its file is in `assets/fonts` when the app is built, it is built into the app.
+//! Otherwise it is looked up in the system font folders at startup, and when it is
+//! missing there too, egui's built-in font is used instead.
 
+#[cfg(not(bundled_lovelo))]
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -37,8 +39,8 @@ pub fn install(ctx: &Context, ui_font: FontChoice) {
     let built_in = fonts.families[&FontFamily::Proportional].clone();
     let mut lovelo = built_in.clone();
 
-    if let Some(bytes) = find_lovelo().and_then(|path| std::fs::read(path).ok()) {
-        let data = FontData::from_owned(bytes).tweak(FontTweak {
+    if let Some(data) = load_lovelo() {
+        let data = data.tweak(FontTweak {
             // Lovelo is all capitals, so center the capitals in the row.
             y_offset_factor: 0.107,
             ..Default::default()
@@ -61,9 +63,22 @@ pub fn install(ctx: &Context, ui_font: FontChoice) {
     ctx.set_fonts(fonts);
 }
 
+#[cfg(bundled_lovelo)]
+fn load_lovelo() -> Option<FontData> {
+    let bytes = include_bytes!(concat!(env!("OUT_DIR"), "/lovelo"));
+    Some(FontData::from_static(bytes))
+}
+
+#[cfg(not(bundled_lovelo))]
+fn load_lovelo() -> Option<FontData> {
+    let bytes = std::fs::read(find_lovelo()?).ok()?;
+    Some(FontData::from_owned(bytes))
+}
+
+#[cfg(not(bundled_lovelo))]
 fn find_lovelo() -> Option<PathBuf> {
     let env = |name: &str| std::env::var_os(name).map(PathBuf::from);
-    let mut folders = vec![PathBuf::from("assets/fonts")];
+    let mut folders = Vec::new();
     if cfg!(windows) {
         folders.extend(env("LOCALAPPDATA").map(|dir| dir.join("Microsoft/Windows/Fonts")));
         folders.extend(env("WINDIR").map(|dir| dir.join("Fonts")));
@@ -80,6 +95,7 @@ fn find_lovelo() -> Option<PathBuf> {
 }
 
 /// Looks for a Lovelo font file in `folder`, at most `depth` folders down.
+#[cfg(not(bundled_lovelo))]
 fn find_in(folder: &Path, depth: usize) -> Option<PathBuf> {
     let mut subfolders = Vec::new();
     for entry in std::fs::read_dir(folder).ok()?.flatten() {
