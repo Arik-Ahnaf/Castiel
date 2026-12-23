@@ -14,7 +14,6 @@ All three are built by GitHub Actions. Only the [Windows workflow](.github/workf
 
 ## Open Decisions
 
-- **Update signature key:** the updater verifies [minisign](https://jedisct1.github.io/minisign/) signatures, but no key exists yet. Its public key goes in `PUBLIC_KEY` in `src/update/mod.rs`. Where to keep the private key is undecided; a GitHub Actions secret is suggested. Until then the updater only opens the release's page.
 - **Windows code signing:** whether to buy a certificate. Unsigned installers can trigger SmartScreen warnings. This is separate from the update signature.
 - **Lovelo font files:** Fontfabric's [free font license](https://www.fontfabric.com/fontfabric-commercial-eula-for-free-fonts/) allows embedding in software but prohibits redistributing the fonts themselves. Committing the font file to this public repository may count as redistribution. The app therefore gets the font at build time: CI takes it from the `LOVELO_FONT` secret, an `xz` file in base64. The project owner handles the license before the first release. The MIT license does not cover the font.
 
@@ -65,7 +64,7 @@ The updater reads the latest release that is neither a draft nor a prerelease, w
 | AppImage | `castiel-<version>-x86_64.AppImage` |
 | Arch package | `castiel-<version>-<release>-x86_64.pkg.tar.zst` |
 
-Copies installed any other way only get a link to the release. Never store the private key in the repository or in `.env`.
+Copies installed any other way only get a link to the release. The public key is `PUBLIC_KEY` in `src/update/mod.rs`. The Windows workflow signs the installer with the `MINISIGN_SECRET_KEY` secret, using `rsign2`. Never store the private key in the repository or in `.env`. The project owner keeps a backup in `~/.minisign/castiel.key`. If both copies are lost, installed versions can no longer update themselves.
 
 ## Verify the Package
 

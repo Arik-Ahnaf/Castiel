@@ -87,3 +87,9 @@
 - **Files:** assets/icons/logo.svg, assets/icons/logo.ico, assets/icons/logo.png, build.rs, src/main.rs, packaging/windows/castiel.nsi, .github/workflows/windows.yml
 - **Verified:** `cargo test`, clippy, and fmt pass on Linux. No Windows build was made with the icon yet, at the project owner's request.
 - **Limitations:** On Wayland the icon comes from a desktop file, which doesn't exist until the Arch package does.
+
+## 2026-12-23 19:00 +06 — Signed updates
+- **What:** Created the minisign key pair (Ed25519) for updates. The public key is built into the app, so it can now install updates instead of only linking to them. The release job of the Windows workflow signs the installer with the `MINISIGN_SECRET_KEY` secret and publishes the signature beside it.
+- **Files:** src/update/, .github/workflows/windows.yml, PACKAGING.md
+- **Verified:** `cargo test`, clippy, and fmt pass on Linux. A test checks a signature made with the real private key against the key in the app. The signing commands from the workflow were run locally on a stand-in file.
+- **Limitations:** The workflow's release job has not run yet, because it needs a version tag, and no update was installed from a real release.

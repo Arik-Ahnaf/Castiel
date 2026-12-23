@@ -24,17 +24,12 @@ pub enum Choice {
     Update,
 }
 
-pub fn show(
-    ctx: &Context,
-    current: &Version,
-    offer: &mut Offer,
-    can_install: bool,
-) -> Option<Choice> {
+pub fn show(ctx: &Context, current: &Version, offer: &mut Offer) -> Option<Choice> {
     let theme = Theme::of(ctx);
     let response = Modal::new(Id::unique("update"))
         .backdrop_color(theme.overlay())
         .frame(Frame::new())
-        .show(ctx, |ui| content(ui, theme, current, offer, can_install));
+        .show(ctx, |ui| content(ui, theme, current, offer));
     // A click beside the dialog doesn't close it, because that is easily done by accident.
     let escape = !response.backdrop_response.clicked() && response.should_close();
     if escape && !matches!(offer.step, Step::Installing) {
@@ -43,13 +38,7 @@ pub fn show(
     response.inner
 }
 
-fn content(
-    ui: &mut Ui,
-    theme: Theme,
-    current: &Version,
-    offer: &mut Offer,
-    can_install: bool,
-) -> Option<Choice> {
+fn content(ui: &mut Ui, theme: Theme, current: &Version, offer: &mut Offer) -> Option<Choice> {
     let width = WIDTH - 2.0 * PADDING;
     // The height depends on these texts, so lay them out first.
     let notes: Vec<_> = offer
@@ -144,7 +133,7 @@ fn content(
 
     let update = match &offer.step {
         Step::Ask | Step::Downloading(_) => {
-            if can_install {
+            if offer.release.package.is_some() {
                 "Update"
             } else {
                 // Opens the release's page.

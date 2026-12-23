@@ -382,6 +382,19 @@ pub mod tests {
         assert!(try_download(&keys, &bytes, forged.into_bytes()).is_err());
     }
 
+    /// A signature made with the private key that signs the releases.
+    #[test]
+    fn the_built_in_key_belongs_to_the_release_key() {
+        let signature = "untrusted comment: signature from rsign secret key\n\
+            RUQu3gaKYJEFJszwWd8xjgVum2nrIjCpt3FQ4brdzA4QRObLBqS2ESZcBsE5mujGMUW/YQcuZ8DAlSWlOlB9A9SPDEO8hNMGIww=\n\
+            trusted comment: file:castiel-0.0.0-test\n\
+            h2cYO1PGg9BnKOVkd+znK2g9X0pBO09IB4zxzQIkUaEtbo9Zzq7d/WRGlgPto+FZlkI+KHGjcw5AO3BhkyOkAQ==";
+        let key = PublicKey::from_base64(crate::update::PUBLIC_KEY).unwrap();
+        let name = "castiel-0.0.0-test";
+        assert!(is_genuine(b"Castiel", signature, name, &key));
+        assert!(!is_genuine(b"castiel", signature, name, &key));
+    }
+
     #[test]
     fn interrupted_and_canceled_downloads_give_nothing() {
         let keys = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();

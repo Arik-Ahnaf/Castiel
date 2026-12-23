@@ -20,9 +20,8 @@ use install::Restart;
 use release::Progress;
 pub use release::{Package, Release};
 
-/// The minisign key that packages must be signed with. While there is none, the app only
-/// links to new releases. See PACKAGING.md.
-const PUBLIC_KEY: Option<&str> = None;
+/// The minisign key that packages must be signed with. See PACKAGING.md.
+const PUBLIC_KEY: &str = "RWQu3gaKYJEFJllDzdL+O+F0u9DaFECqr/t6V2uKKw2Vo4724BAKfIOZ";
 
 /// What is remembered between starts.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,8 +49,8 @@ pub struct Updater {
     file: Option<PathBuf>,
     /// Where to look for the latest release.
     url: String,
-    /// The key from [`PUBLIC_KEY`].
-    key: Option<PublicKey>,
+    /// The key that packages must be signed with.
+    key: PublicKey,
     install: Install,
     offer: Option<Offer>,
     sender: Sender<Event>,
@@ -88,7 +87,7 @@ impl Default for Updater {
             preferences: Preferences::default(),
             file: None,
             url: release::LATEST_RELEASE.to_owned(),
-            key: PUBLIC_KEY.map(|key| PublicKey::from_base64(key).expect("the key is valid")),
+            key: PublicKey::from_base64(PUBLIC_KEY).expect("the key is valid"),
             install: Install::Manual,
             offer: None,
             sender,
@@ -201,9 +200,7 @@ impl Updater {
         let Some(offer) = &mut self.offer else {
             return;
         };
-        // Without a key, the app only links to the release.
-        let can_install = self.key.is_some() && offer.release.package.is_some();
-        match modal::show(ctx, &self.current, offer, can_install) {
+        match modal::show(ctx, &self.current, offer) {
             Some(modal::Choice::Cancel) => self.cancel(),
             Some(modal::Choice::Update) => self.update(ctx),
             None => {}
@@ -262,7 +259,7 @@ impl Updater {
         let Some(offer) = &mut self.offer else {
             return;
         };
-        let (Some(package), Some(key)) = (offer.release.package.clone(), self.key.clone()) else {
+        let Some(package) = offer.release.package.clone() else {
             ctx.open_url(OpenUrl::new_tab(&offer.release.page));
             self.offer = None;
             return;
@@ -275,6 +272,7 @@ impl Updater {
                 Some(Event::Installed(install.apply(&package.name, &bytes)))
             });
         } else {
+            let key = self.key.clone();
             let progress = Arc::new(Progress::default());
             offer.step = Step::Downloading(progress.clone());
             self.run(ctx, move || {
@@ -392,7 +390,7 @@ mod tests {
             install.clone()
         });
         let updater = Updater {
-            key: Some(public_key(&keys)),
+            key: public_key(&keys),
             ..Updater::default()
         };
         let mut harness = harness(updater, true);

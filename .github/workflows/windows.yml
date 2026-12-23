@@ -95,6 +95,23 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: windows-installer
+      # The updater only accepts signed files, see PACKAGING.md.
+      - name: Sign the installer
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+        run: |
+          if [[ -z $MINISIGN_SECRET_KEY ]]; then
+            echo "::error::The MINISIGN_SECRET_KEY secret is missing"
+            exit 1
+          fi
+          cargo install rsign2 --version 0.7.0 --locked
+          umask 077
+          key=$RUNNER_TEMP/castiel.key
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$MINISIGN_SECRET_KEY" > "$key"
+          for file in castiel-*-setup.exe; do
+            rsign sign -W -s "$key" -x "$file.minisig" -t "file:$file" "$file"
+          done
       - name: Add the installer to a draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -102,4 +119,4 @@ jobs:
         run: |
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
             gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes
-          gh release upload "$GITHUB_REF_NAME" castiel-*-setup.exe --clobber
+          gh release upload "$GITHUB_REF_NAME" castiel-*-setup.exe castiel-*-setup.exe.minisig --clobber
