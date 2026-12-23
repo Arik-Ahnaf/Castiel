@@ -1,6 +1,6 @@
 # Build
 
-All commands below run on Arch Linux. None has been run on Windows yet.
+All commands below run on Arch Linux. `cargo build`, `cargo test` and the lint command also run on Windows.
 
 ## Prerequisites
 
