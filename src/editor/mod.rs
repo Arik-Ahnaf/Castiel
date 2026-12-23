@@ -3,12 +3,18 @@
 mod canvas;
 mod document;
 mod layers;
+mod picture;
 mod raster;
 mod render;
 mod toolbar;
 mod tools;
 
-use eframe::egui::{Align2, Event, FontId, InputState, Key, Pos2, Rect, Ui, Vec2, pos2, vec2};
+use std::sync::Arc;
+
+use eframe::egui::{
+    Align2, CursorIcon, Event, FontId, Id, InputState, Key, Pos2, Rect, Role, Sense, Ui, Vec2,
+    WidgetInfo, pos2, vec2,
+};
 
 use crate::components::{Button, context_menu, menu_divider, menu_item, text_size};
 use crate::fonts::FontChoice;
@@ -16,6 +22,7 @@ use crate::icons::Icon;
 use crate::theme::Theme;
 
 pub use document::{CanvasAlign, Document, Layer, LayerAction, LayerId, LayerKind, TextAlign};
+pub use picture::{Picture, PictureError, check_size};
 pub use render::Snapshot;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -29,6 +36,13 @@ pub enum Tool {
     Text,
 }
 
+/// What the app has to do after a click in the editor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditorAction {
+    PickImage,
+    Output(OutputAction),
+}
+
 /// What to do with the finished image.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OutputAction {
@@ -38,7 +52,7 @@ pub enum OutputAction {
 
 #[derive(Default)]
 pub struct Editor {
-    /// `None` until the first image is added.
+    /// `None` until the first image is added, and after the last layer is deleted.
     pub document: Option<Document>,
     pub selected: Option<LayerId>,
     pub tool: Tool,
@@ -61,28 +75,53 @@ impl Editor {
         }
     }
 
-    /// Shows the editor in `area`, the green preview panel. Returns the output button
-    /// that was clicked.
+    /// Adds an image in front and selects it. The first one sets the size of the canvas.
+    pub fn add_image(&mut self, picture: Picture) {
+        let document = self
+            .document
+            .get_or_insert_with(|| Document::new(picture.size()));
+        let id = document.add_image(Arc::new(picture));
+        self.tool = Tool::Select;
+        self.drag = None;
+        self.select(Some(id));
+    }
+
+    /// Shows the editor in `area`, the green preview panel. `can_drop` says whether files
+    /// can be dropped on the window.
     pub fn show(
         &mut self,
         ui: &mut Ui,
         area: Rect,
         caption_font: FontChoice,
-    ) -> Option<OutputAction> {
+        can_drop: bool,
+    ) -> Option<EditorAction> {
         let theme = Theme::of(ui.ctx());
         ui.painter().rect_filled(area, 4, theme.panel);
 
         self.handle_keys(ui);
 
+        let mut action = None;
         if self.document.is_some() {
             canvas::show(self, ui, area, caption_font);
         } else {
+            // The panels, shown later, keep their clicks.
+            let canvas = ui
+                .interact(area, Id::unique("canvas"), Sense::click())
+                .on_hover_cursor(CursorIcon::PointingHand);
+            canvas.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Add an image"));
+            if canvas.clicked() {
+                action = Some(EditorAction::PickImage);
+            }
             // Centered between the two side panels, slightly above the middle.
             let center = pos2(area.center().x - 45.0, area.center().y - 13.0);
             ui.painter().text(
                 center,
                 Align2::CENTER_CENTER,
-                "Paste or drag image",
+                if can_drop {
+                    "Paste or drag image"
+                } else {
+                    "Paste or click to add"
+                },
                 FontId::proportional(text_size::HUGE),
                 theme.ink,
             );
@@ -101,12 +140,11 @@ impl Editor {
             .put(export, Button::new("Export"))
             .on_hover_text("Save the image as a file");
         if copy.clicked() {
-            Some(OutputAction::Copy)
+            action = Some(EditorAction::Output(OutputAction::Copy));
         } else if export.clicked() {
-            Some(OutputAction::Export)
-        } else {
-            None
+            action = Some(EditorAction::Output(OutputAction::Export));
         }
+        action
     }
 
     fn selected_layer_mut(&mut self) -> Option<&mut Layer> {
@@ -141,6 +179,11 @@ impl Editor {
     fn apply(&mut self, id: LayerId, action: LayerAction) {
         if let Some(document) = &mut self.document {
             let next = document.apply(id, action);
+            if document.layers().is_empty() {
+                // Start over, so that the next image sets the size of the canvas.
+                self.document = None;
+                self.tool = Tool::Select;
+            }
             self.select(next);
         }
     }

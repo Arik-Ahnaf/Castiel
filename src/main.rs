@@ -4,7 +4,7 @@ use castiel::App;
 use eframe::egui::ViewportBuilder;
 
 fn main() -> eframe::Result {
-    // `--demo` opens the sample meme from the design, since images can't be loaded yet.
+    // `--demo` opens the sample meme from the design.
     let demo = std::env::args().any(|arg| arg == "--demo");
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()

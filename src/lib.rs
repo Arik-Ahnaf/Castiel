@@ -6,6 +6,8 @@ pub mod editor;
 pub mod export;
 pub mod fonts;
 pub mod icons;
+pub mod import;
+pub mod message;
 pub mod settings;
 pub mod theme;
 

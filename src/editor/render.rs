@@ -18,12 +18,13 @@ use eframe::epaint::{Primitive, TextShape, textures::TexturesDelta};
 use egui_system_font_provider::SystemFontProvider;
 use image::RgbImage;
 
-use super::document::{ImageLayer, TextAlign, TextLayer, rotate};
+use super::document::{ImageLayer, ImageSource, TextAlign, TextLayer, rotate};
+use super::picture::MAX_SIDE;
 use super::{Document, Layer, LayerKind, raster};
 
 /// The largest texture used for export. No graphics card is involved, so this only
 /// limits how much memory the letters can take.
-const MAX_TEXTURE_SIDE: usize = 16 * 1024;
+const MAX_TEXTURE_SIDE: usize = MAX_SIDE;
 
 /// Converts between canvas pixels and the screen.
 #[derive(Clone, Copy)]
@@ -176,10 +177,16 @@ fn paint_image(
     if image.flip_vertical {
         std::mem::swap(&mut uv.min.y, &mut uv.max.y);
     }
-    let texture = Image::from_bytes(image.uri, image.bytes)
-        .load_for_size(painter.ctx(), rect.size())
-        .map_err(|error| ImageError::Failed(error.to_string()))?;
-    let id = texture.texture_id().ok_or(ImageError::Loading)?;
+    let id = match &image.source {
+        ImageSource::Bundled { uri, bytes } => Image::from_bytes(*uri, *bytes)
+            .load_for_size(painter.ctx(), rect.size())
+            .map_err(|error| ImageError::Failed(error.to_string()))?
+            .texture_id()
+            .ok_or(ImageError::Loading)?,
+        ImageSource::Picture(picture) => picture
+            .texture(painter.ctx(), rect.size() * painter.pixels_per_point())
+            .id(),
+    };
     let mut mesh = Mesh::with_texture(id);
     mesh.add_rect_with_uv(rect, uv, Color32::WHITE);
     mesh.rotate(Rot2::from_angle(layer.radians()), rect.center());

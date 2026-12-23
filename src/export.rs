@@ -4,25 +4,18 @@ use std::io::{Cursor, ErrorKind};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Duration;
 
 use arboard::{Clipboard, ImageData};
-use eframe::egui::{
-    Color32, Context, FontId, Rect, Ui, pos2,
-    text::{LayoutJob, TextWrapping},
-};
+use eframe::egui::Context;
 use image::codecs::jpeg::JpegEncoder;
 use image::{ImageFormat, RgbImage};
 use rfd::FileDialog;
 
-use crate::components::text_size;
 use crate::editor::{Document, OutputAction, Snapshot};
+use crate::message::MessageLine;
 use crate::settings::{ExportFormat, SaveFolder, Settings};
-use crate::theme::Theme;
 
 const JPEG_QUALITY: u8 = 92;
-/// How long a success message stays, in seconds.
-const MESSAGE_TIME: f64 = 5.0;
 
 /// `None` when the save dialog was canceled, otherwise the message to show.
 type Outcome = Result<Option<String>, String>;
@@ -32,13 +25,6 @@ pub struct Exporter {
     receiver: Receiver<(OutputAction, Outcome)>,
     /// The actions still going on. Each can run only once at a time.
     running: Vec<OutputAction>,
-    message: Option<Message>,
-}
-
-struct Message {
-    text: String,
-    /// When to hide it, in egui's time. Errors stay until the next action.
-    until: Option<f64>,
 }
 
 impl Default for Exporter {
@@ -48,7 +34,6 @@ impl Default for Exporter {
             sender,
             receiver,
             running: Vec::new(),
-            message: None,
         }
     }
 }
@@ -62,18 +47,16 @@ impl Exporter {
         settings: &Settings,
         ctx: &Context,
         window: &eframe::Frame,
+        messages: &mut MessageLine,
     ) {
         if self.running.contains(&action) {
             return;
         }
         let Some(document) = document else {
-            self.message = Some(Message {
-                text: "Add an image first".to_owned(),
-                until: Some(ctx.input(|input| input.time) + MESSAGE_TIME),
-            });
+            messages.info(ctx, "Add an image first");
             return;
         };
-        self.message = None;
+        messages.clear();
         self.running.push(action);
 
         let snapshot = Snapshot::new(ctx, document);
@@ -99,46 +82,21 @@ impl Exporter {
         });
     }
 
-    /// Shows how it went, on one line in `rect`.
-    pub fn show(&mut self, ui: &Ui, rect: Rect) {
-        let now = ui.input(|input| input.time);
+    /// Reports how it went.
+    pub fn update(&mut self, ctx: &Context, messages: &mut MessageLine) {
         while let Ok((action, outcome)) = self.receiver.try_recv() {
             self.running.retain(|running| *running != action);
-            let (text, is_error) = match outcome {
-                Ok(Some(text)) => (text, false),
-                Ok(None) => continue,
-                Err(text) => (text, true),
-            };
-            self.message = Some(Message {
-                text,
-                until: (!is_error).then_some(now + MESSAGE_TIME),
-            });
-        }
-        if let Some(until) = self.message.as_ref().and_then(|message| message.until) {
-            if now < until {
-                ui.request_repaint_after(Duration::from_secs_f64(until - now));
-            } else {
-                self.message = None;
+            match outcome {
+                Ok(Some(text)) => messages.info(ctx, text),
+                Ok(None) => {}
+                Err(text) => messages.error(text),
             }
         }
-
-        let theme = Theme::of(ui.ctx());
-        if let Some(message) = &self.message {
-            paint_line(ui, rect, &message.text, theme.ink);
-        } else if self.running.contains(&OutputAction::Copy) {
-            paint_line(ui, rect, "Copying...", theme.ink);
-        }
     }
-}
 
-/// Paints one line of text, shortened with "…" if it is wider than `rect`.
-fn paint_line(ui: &Ui, rect: Rect, text: &str, color: Color32) {
-    let font = FontId::proportional(text_size::MEDIUM);
-    let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);
-    job.wrap = TextWrapping::truncate_at_width(rect.width());
-    let galley = ui.painter().layout_job(job);
-    let top = rect.center().y - galley.size().y / 2.0;
-    ui.painter().galley(pos2(rect.left(), top), galley, color);
+    pub fn is_copying(&self) -> bool {
+        self.running.contains(&OutputAction::Copy)
+    }
 }
 
 fn copy(snapshot: &Snapshot) -> Outcome {

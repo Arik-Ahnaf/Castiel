@@ -1,15 +1,18 @@
 //! The main window: the tabs, the current page and the settings window.
 
 use eframe::egui::{
-    Align2, Context, FontId, Rect, Ui, Vec2, ViewportBuilder, ViewportClass, ViewportCommand,
-    ViewportId, pos2, vec2,
+    Align2, Context, FontId, Rect, Stroke, StrokeKind, Ui, Vec2, ViewportBuilder, ViewportClass,
+    ViewportCommand, ViewportId, pos2, vec2,
 };
+use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 
 use crate::components::{IconButton, segmented, text_size};
-use crate::editor::Editor;
+use crate::editor::{Editor, EditorAction};
 use crate::export::Exporter;
 use crate::fonts;
 use crate::icons::Icon;
+use crate::import::Importer;
+use crate::message::MessageLine;
 use crate::settings::{Settings, SettingsWindow};
 use crate::theme::Theme;
 
@@ -27,7 +30,9 @@ pub struct App {
     page: Page,
     pub editor: Editor,
     pub settings: Settings,
+    importer: Importer,
     exporter: Exporter,
+    messages: MessageLine,
     /// Present while the settings window is open.
     settings_window: Option<SettingsWindow>,
 }
@@ -44,7 +49,9 @@ impl App {
                 Editor::default()
             },
             settings: Settings::default(),
+            importer: Importer::default(),
             exporter: Exporter::default(),
+            messages: MessageLine::default(),
             settings_window: None,
         };
         fonts::install(ctx, app.settings.ui_font);
@@ -56,6 +63,9 @@ impl App {
         let theme = Theme::of(ui.ctx());
         let window = ui.max_rect();
         ui.painter().rect_filled(window, 0, theme.window);
+
+        self.add_images(ui.ctx());
+        self.exporter.update(ui.ctx(), &mut self.messages);
 
         let tabs = Rect::from_min_size(
             pos2(window.center().x - 80.0, window.top() + 10.0),
@@ -87,11 +97,18 @@ impl App {
         let area = Rect::from_min_max(window.min + vec2(20.0, 50.0), window.max - vec2(20.0, 30.0));
         match self.page {
             Page::Edit => {
-                let action = self.editor.show(ui, area, self.settings.caption_font);
-                if let Some(action) = action {
-                    let document = self.editor.document.as_ref();
-                    self.exporter
-                        .start(action, document, &self.settings, ui.ctx(), frame);
+                let font = self.settings.caption_font;
+                match self.editor.show(ui, area, font, can_drop(frame)) {
+                    Some(EditorAction::PickImage) => self.importer.pick(ui.ctx(), frame),
+                    Some(EditorAction::Output(action)) => self.exporter.start(
+                        action,
+                        self.editor.document.as_ref(),
+                        &self.settings,
+                        ui.ctx(),
+                        frame,
+                        &mut self.messages,
+                    ),
+                    None => {}
                 }
             }
             Page::Browse => {
@@ -106,14 +123,41 @@ impl App {
             }
         }
 
+        if ui.input(|input| !input.raw.hovered_files.is_empty()) {
+            let stroke = Stroke::new(2.0, theme.selection);
+            ui.painter()
+                .rect_stroke(area, 4, stroke, StrokeKind::Inside);
+        }
+
         // Below the preview, left of the version.
         let message = Rect::from_min_max(
             pos2(area.left(), area.bottom()),
             pos2(area.right() - 60.0, window.bottom()),
         );
-        self.exporter.show(ui, message);
+        let busy = if self.importer.is_reading() {
+            Some("Adding image...")
+        } else if self.exporter.is_copying() {
+            Some("Copying...")
+        } else {
+            None
+        };
+        self.messages.show(ui, message, busy);
 
         self.show_settings(ui.ctx());
+    }
+
+    /// Handles pasted and dropped images, and adds those that are ready.
+    fn add_images(&mut self, ctx: &Context) {
+        if self.importer.take_dropped_files(ctx, &mut self.messages) {
+            self.page = Page::Edit;
+        }
+        if self.page == Page::Edit {
+            let typing = ctx.egui_wants_keyboard_input();
+            self.importer.handle_paste(ctx, &mut self.messages, typing);
+        }
+        for picture in self.importer.finished(&mut self.messages) {
+            self.editor.add_image(picture);
+        }
     }
 
     fn show_settings(&mut self, ctx: &Context) {
@@ -160,4 +204,10 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         self.show(ui, frame);
     }
+}
+
+/// Whether files can be dropped on the window. winit 0.30 doesn't support that on Wayland.
+fn can_drop(window: &eframe::Frame) -> bool {
+    let display = window.display_handle().map(|display| display.as_raw());
+    !matches!(display, Ok(RawDisplayHandle::Wayland(_)))
 }
