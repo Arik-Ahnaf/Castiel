@@ -69,3 +69,15 @@
 - **Files:** src/import.rs, src/message.rs, src/editor/picture.rs, src/editor/document.rs, src/editor/render.rs, src/editor/mod.rs, src/app.rs, src/export.rs, tests/screens.rs
 - **Verified:** `cargo test` with the ignored tests, clippy, and fmt pass. In a separate KDE Wayland session: picking, pasting an image, and pasting a file copied in Dolphin. Dropping from Dolphin was tried through XWayland. On a GitHub Actions Windows runner, the tests and clippy pass, and dropping files, pasting an image, and pasting a copied file work; the picker opens and returns the chosen path. The design was not compared because figcraft was unavailable.
 - **Limitations:** Files can't be dropped on native Wayland, because winit 0.30 doesn't support it; the empty canvas says "Paste or click to add" there. Images over 100 megapixels or 16384 pixels on a side are refused.
+
+## 2026-12-23 12:42 +06 — Windows installer
+- **What:** GitHub Actions builds an NSIS installer for Windows 11. It installs for the current user without an administrator, adds a Start menu shortcut and an uninstaller, and supports silent updates (`/S`, `/RELAUNCH`). A version tag puts it in a draft release. Lovelo is built into the app when its file is in `assets/fonts`; CI gets it from a secret. The C++ runtime is linked statically, because Windows doesn't include it.
+- **Files:** packaging/windows/castiel.nsi, .github/workflows/windows.yml, .cargo/config.toml, build.rs, src/fonts.rs
+- **Verified:** On a Windows runner with software OpenGL: installing by hand and silently, starting from the shortcut, the message shown while the app is running, and a silent update with a restart. `cargo test` passes with and without the font built in. Not tried on a Windows 11 PC, and the draft release step has not run yet.
+- **Limitations:** The installer isn't signed, so SmartScreen may warn about it.
+
+## 2026-12-23 13:27 +06 — App logo
+- **What:** The logo is the icon of the program, its windows, the installer, and the uninstaller. The Windows workflow no longer runs for pull requests, only by hand or for a version tag.
+- **Files:** assets/icons/logo.svg, assets/icons/logo.ico, assets/icons/logo.png, build.rs, src/main.rs, packaging/windows/castiel.nsi, .github/workflows/windows.yml
+- **Verified:** `cargo test`, clippy, and fmt pass on Linux. No Windows build was made with the icon yet, at the project owner's request.
+- **Limitations:** On Wayland the icon comes from a desktop file, which doesn't exist until the Arch package does.
