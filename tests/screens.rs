@@ -5,7 +5,7 @@ use castiel::editor::{LayerKind, TextAlign, Tool};
 use castiel::settings::{Settings, SettingsWindow};
 use castiel::theme::ThemeChoice;
 use eframe::egui::{
-    Color32, CursorIcon, Event, Key, Modifiers, PointerButton, Pos2, UiBuilder, Vec2, pos2,
+    Color32, CursorIcon, Event, Key, Modifiers, PointerButton, Pos2, Rect, UiBuilder, Vec2, pos2,
 };
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -161,6 +161,82 @@ fn t_picks_the_text_tool_and_the_text_can_be_typed_in() {
     harness.key_press(Key::Delete);
     harness.run_steps(2);
     assert_eq!(layer_count(&harness), 4);
+}
+
+fn top_layer_rect(harness: &AppHarness) -> Rect {
+    let document = harness.state().editor.document.as_ref().unwrap();
+    document.layers().last().unwrap().rect
+}
+
+fn set_text(harness: &mut AppHarness, new: &str) {
+    let document = harness.state_mut().editor.document.as_mut().unwrap();
+    let id = document.layers().last().unwrap().id;
+    let LayerKind::Text(text) = &mut document.layer_mut(id).unwrap().kind else {
+        panic!("the demo's top layer is text");
+    };
+    text.text = new.to_owned();
+    harness.run();
+}
+
+#[test]
+fn a_text_box_is_as_high_as_its_text() {
+    let mut harness = app(true);
+    let one_line = top_layer_rect(&harness);
+
+    set_text(&mut harness, "One\nTwo");
+    let two_lines = top_layer_rect(&harness);
+    let line = two_lines.height() - one_line.height();
+    assert!(line > 15.0, "{two_lines:?}");
+    assert_eq!(two_lines.min, one_line.min);
+    assert_eq!(two_lines.width(), one_line.width());
+
+    // An empty last line counts, and so do lines that wrap.
+    set_text(&mut harness, "One\nTwo\n");
+    let height = top_layer_rect(&harness).height();
+    assert!((height - one_line.height() - 2.0 * line).abs() < 1.5);
+    set_text(&mut harness, &"When it works ".repeat(6));
+    let wrapped = top_layer_rect(&harness);
+    assert!(wrapped.height() > one_line.height() + 1.5 * line);
+
+    // Zooming in keeps the box the same, apart from rounding to pixels.
+    harness.set_size(Vec2::new(1100.0, 750.0));
+    harness.run();
+    let zoomed = top_layer_rect(&harness);
+    assert_eq!(zoomed.min, wrapped.min);
+    assert!((zoomed.height() - wrapped.height()).abs() < 3.0);
+
+    set_text(&mut harness, "One");
+    assert_eq!(top_layer_rect(&harness), one_line);
+}
+
+#[test]
+fn a_text_box_grows_and_shrinks_while_typing() {
+    let mut harness = app(true);
+    harness.key_press(Key::T);
+    harness.run();
+    click(&mut harness, pos2(205.0, 260.0));
+    let one_line = top_layer_rect(&harness);
+    harness.key_press(Key::Enter);
+    harness.run_steps(4);
+    let two_lines = top_layer_rect(&harness);
+    assert!(two_lines.height() > one_line.height() + 15.0);
+    assert_eq!(two_lines.min, one_line.min);
+    harness.key_press(Key::Backspace);
+    harness.run_steps(4);
+    assert_eq!(top_layer_rect(&harness), one_line);
+}
+
+#[test]
+fn a_box_with_more_lines_aligns_by_its_full_height() {
+    let mut harness = app(true);
+    set_text(&mut harness, "One\nTwo\nThree");
+    harness.get_by_label("More alignments").click();
+    harness.run();
+    harness.get_by_label("Align bottom").click();
+    harness.run();
+    let rect = top_layer_rect(&harness);
+    assert!(rect.height() > 70.0);
+    assert!((rect.bottom() - 300.0).abs() < 0.01, "{rect:?}");
 }
 
 #[test]
@@ -509,6 +585,15 @@ fn render_screens() {
         harness.run();
         save(&mut harness, &format!("text-{align:?}").to_lowercase());
     }
+
+    // The box grows while typing, too.
+    let mut harness = app(true);
+    harness.key_press(Key::T);
+    harness.run();
+    click(&mut harness, pos2(205.0, 220.0));
+    harness.event(Event::Text(" on\nthree or\nmore lines".to_owned()));
+    harness.run_steps(4);
+    save(&mut harness, "text-typing");
 
     let mut harness = app(true);
     open_outline_picker(&mut harness);

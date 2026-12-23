@@ -90,6 +90,13 @@ pub enum CanvasAlign {
     Bottom,
 }
 
+impl TextLayer {
+    /// The height of a box around one line of text, with the spacing from the design.
+    pub fn line_box_height(size: f32) -> f32 {
+        size * 38.0 / 24.0
+    }
+}
+
 impl Layer {
     pub fn radians(&self) -> f32 {
         self.rotation.to_radians()
@@ -113,6 +120,17 @@ impl Layer {
             self.rect.left_bottom(),
         ]
         .map(|corner| rotate(corner, self.rect.center(), self.radians()))
+    }
+
+    /// Changes the height. The top left corner stays where it appears on the canvas.
+    pub fn set_height(&mut self, height: f32) {
+        // Ignore rounding errors, which would make the layer drift.
+        if (self.rect.height() - height).abs() < 0.01 {
+            return;
+        }
+        let top_left = self.corners()[0];
+        self.rect.set_height(height);
+        self.rect = self.rect.translate(top_left - self.corners()[0]);
     }
 
     /// Scales the layer, text included, so that `corner` follows `pointer`.
@@ -209,7 +227,8 @@ impl Document {
     /// Adds a caption centered on a point on the canvas.
     pub fn add_text(&mut self, text: &str, font: FontChoice, center: Pos2) -> LayerId {
         let size = (self.size.x * 24.0 / 270.0).max(8.0);
-        let rect = Rect::from_center_size(center, vec2(self.size.x * 0.88, size * 1.6));
+        let box_size = vec2(self.size.x * 0.88, TextLayer::line_box_height(size));
+        let rect = Rect::from_center_size(center, box_size);
         let number = 1 + self
             .layers
             .iter()
@@ -231,6 +250,16 @@ impl Document {
                 outline_width: size / 8.0,
             }),
         )
+    }
+
+    /// Makes every text box as high as `height` says its text needs at the box's width.
+    pub fn fit_text_boxes(&mut self, height: impl Fn(&TextLayer, f32) -> f32) {
+        for layer in &mut self.layers {
+            if let LayerKind::Text(text) = &layer.kind {
+                let height = height(text, layer.rect.width());
+                layer.set_height(height);
+            }
+        }
     }
 
     /// Lines the layer's visible bounds up with an edge or the center of the canvas.
@@ -351,6 +380,18 @@ mod tests {
             panic!("expected text");
         };
         assert!((text.size - 48.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn changing_the_height_of_a_rotated_layer_keeps_the_top_left_corner() {
+        let mut document = Document::demo();
+        let layer = document.layer_mut(2).unwrap();
+        layer.rotation = 30.0;
+        let before = layer.corners();
+        layer.set_height(80.0);
+        assert!((layer.corners()[0] - before[0]).length() < 0.01);
+        assert!((layer.corners()[1] - before[1]).length() < 0.01);
+        assert!((layer.rect.height() - 80.0).abs() < 0.01);
     }
 
     #[test]
