@@ -6,9 +6,10 @@ use castiel::editor::{Editor, EditorAction, LayerKind, Snapshot, TextAlign, Tool
 use castiel::fonts::FontChoice;
 use castiel::settings::{Settings, SettingsWindow};
 use castiel::theme::ThemeChoice;
+use eframe::egui::viewport::ResizeDirection;
 use eframe::egui::{
     Color32, ColorImage, CursorIcon, Event, Key, Modifiers, PointerButton, Pos2, Rect, UiBuilder,
-    Vec2, ViewportId, pos2,
+    Vec2, ViewportCommand, ViewportId, pos2,
 };
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -414,6 +415,33 @@ fn floating_app() -> AppHarness {
         });
     harness.run();
     harness
+}
+
+#[test]
+fn dragging_the_expander_resizes_the_window() {
+    let mut harness = app(true);
+    let commands = |harness: &AppHarness| {
+        let window = &harness.output().viewport_output[&ViewportId::ROOT];
+        window.commands.clone()
+    };
+    // The inner end of the grip, which the edges of the window don't reach.
+    let grip = pos2(494.0, 488.0);
+    harness.hover_at(grip);
+    harness.run();
+    assert_eq!(cursor(&harness), CursorIcon::ResizeNwSe);
+    harness.drag_at(grip);
+    harness.step();
+    let resize = ViewportCommand::BeginResize(ResizeDirection::SouthEast);
+    assert_eq!(commands(&harness), [resize]);
+    harness.drop_at(grip);
+    harness.run();
+
+    // The other page doesn't have it.
+    harness.get_by_label("Browse").click();
+    harness.run();
+    harness.hover_at(grip);
+    harness.run();
+    assert_eq!(cursor(&harness), CursorIcon::Default);
 }
 
 #[test]

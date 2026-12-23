@@ -55,6 +55,8 @@ pub struct Theme {
     pub selection: Color32,
     /// Fill of the selection handles.
     pub handle: Color32,
+    /// The grip that resizes the window.
+    pub grip: Color32,
 }
 
 #[derive(Deserialize)]
@@ -69,6 +71,7 @@ struct ThemeFile {
     ink: String,
     selection: String,
     handle: String,
+    grip: String,
 }
 
 fn load(json: &str) -> Theme {
@@ -84,6 +87,7 @@ fn load(json: &str) -> Theme {
         ink: resolve(&file.ink),
         selection: resolve(&file.selection),
         handle: resolve(&file.handle),
+        grip: resolve(&file.grip),
     }
 }
 

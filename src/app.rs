@@ -399,6 +399,9 @@ impl App {
 
         self.escape.update(ui.ctx());
         window::resize_edges(ui);
+        if self.page == Page::Edit {
+            window::expander(ui);
+        }
         self.show_settings(ui.ctx());
 
         if self.updater.installed().is_some() {
