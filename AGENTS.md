@@ -40,7 +40,7 @@ Castiel is an open-source (MIT) desktop meme maker. Users paste, drop, or browse
 **Architecture**
 - One Rust renderer produces both preview and export, so they always match.
 - Networking runs on background threads, never on the UI thread. Thumbnails use a disk cache.
-- Settings live in the OS config directory, API keys in the OS keychain only.
+- Settings live in `castiel-settings.json` beside the program, or in the project folder when built from source. Where that folder is read-only or shared (Arch package, AppImage), the file is in `castiel/` in the OS config directory. API keys live in the OS keychain only.
 
 **Windows and background** (`src/background/`, `src/window.rs`)
 - The main window has no OS title bar. Its empty parts drag it, and its edges resize it. The settings window has one.

@@ -17,7 +17,8 @@ use crate::icons::Icon;
 use crate::import::Importer;
 use crate::message::MessageLine;
 use crate::settings::{Closed, Settings, SettingsWindow};
-use crate::shortcut::{Shortcut, Shortcuts};
+use crate::settings_file::SettingsFile;
+use crate::shortcut::Shortcut;
 use crate::theme::Theme;
 use crate::update::{Restart, Updater};
 use crate::window::{self, EscapeKey};
@@ -45,6 +46,8 @@ pub struct App {
     page: Page,
     pub editor: Editor,
     pub settings: Settings,
+    /// `None` in tests, which don't save settings.
+    settings_file: Option<SettingsFile>,
     importer: Importer,
     exporter: Exporter,
     messages: MessageLine,
@@ -97,6 +100,7 @@ impl App {
                 Editor::default()
             },
             settings: Settings::default(),
+            settings_file: None,
             importer: Importer::default(),
             exporter: Exporter::default(),
             messages: MessageLine::default(),
@@ -264,14 +268,35 @@ impl App {
         }
     }
 
-    /// Uses the shortcut that was saved, if it was turned on.
-    pub fn load_shortcuts(&mut self) {
-        self.settings.shortcuts = Shortcuts::load();
+    /// Uses the settings that were saved, before the first window opens.
+    pub fn load_settings(&mut self, file: Option<SettingsFile>) {
+        self.settings_file = file;
+        match self.settings_file.as_ref().map(SettingsFile::load) {
+            Some(Ok(settings)) => self.settings = settings,
+            Some(Err(error)) => {
+                let text = format!("The settings couldn't be read: {error}");
+                self.messages.error(text);
+            }
+            None => {}
+        }
+        self.window_size = self.min_window_size();
+    }
+
+    fn save_settings(&mut self) {
+        let saved = self
+            .settings_file
+            .as_ref()
+            .map(|file| file.save(&self.settings));
+        if let Some(Err(error)) = saved {
+            let text = format!("The settings couldn't be saved: {error}");
+            self.messages.error(text);
+        }
     }
 
     /// Turns on checking for updates, unless the user turned it off.
     pub fn start_updater(&mut self, ctx: &Context) {
-        self.settings.auto_update = self.updater.start(ctx);
+        let skipped = self.settings.skipped_update.clone();
+        self.updater.start(ctx, self.settings.auto_update, skipped);
     }
 
     pub fn show(&mut self, ui: &mut Ui, frame: &eframe::Frame) {
@@ -291,7 +316,7 @@ impl App {
                 if background.was_refused() {
                     self.settings.shortcuts.enabled = false;
                     self.shortcut = None;
-                    let _ = self.settings.shortcuts.save();
+                    self.save_settings();
                     self.messages
                         .error("The shortcut couldn't be set".to_owned());
                 }
@@ -308,6 +333,12 @@ impl App {
         }
 
         self.updater.show(ui.ctx(), self.editor.document.is_some());
+        if let Some(skipped) = self.updater.skipped()
+            && self.settings.skipped_update.as_ref() != Some(skipped)
+        {
+            self.settings.skipped_update = Some(skipped.clone());
+            self.save_settings();
+        }
         if self.updater.is_open() {
             // The dialog has handled its keys, and the page behind it must not get any.
             ui.input_mut(|input| input.events.retain(|event| !is_typed(event)));
@@ -478,15 +509,13 @@ impl App {
             ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(WINDOW_SIZE));
         }
         self.updater.set_auto_update(ctx, settings.auto_update);
-        if settings.shortcuts != self.settings.shortcuts
-            && self.background.is_some()
-            && let Err(error) = settings.shortcuts.save()
-        {
-            let text = format!("The shortcut couldn't be saved: {error}");
-            self.messages.error(text);
-        }
         settings.theme.theme().apply(ctx);
-        self.settings = settings;
+        self.settings = Settings {
+            // Maybe it changed while the settings window was open.
+            skipped_update: self.settings.skipped_update.take(),
+            ..settings
+        };
+        self.save_settings();
     }
 }
 

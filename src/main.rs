@@ -2,6 +2,7 @@
 
 use castiel::App;
 use castiel::background::Background;
+use castiel::settings_file::SettingsFile;
 use castiel::update::Restart;
 use eframe::egui::{Context, Ui, ViewportBuilder};
 
@@ -19,7 +20,7 @@ fn main() -> eframe::Result {
     let icon = std::sync::Arc::new(icon);
 
     let mut app = App::without_window(demo, Some(background));
-    app.load_shortcuts();
+    app.load_settings(SettingsFile::find());
     let mut started = false;
     loop {
         let builder = ViewportBuilder::default()

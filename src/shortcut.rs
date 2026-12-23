@@ -1,7 +1,6 @@
-//! The shortcut that opens the app from anywhere, and the file that remembers it.
+//! The shortcut that opens the app from anywhere.
 
 use std::fmt;
-use std::path::PathBuf;
 use std::str::FromStr;
 
 use eframe::egui::{Event, Key, Modifiers};
@@ -168,25 +167,6 @@ pub struct Shortcuts {
 }
 
 impl Shortcuts {
-    fn file() -> Option<PathBuf> {
-        Some(dirs::config_dir()?.join("castiel").join("shortcuts.json"))
-    }
-
-    /// Without a valid file, these are the defaults.
-    pub fn load() -> Self {
-        Self::file()
-            .and_then(|file| std::fs::read_to_string(file).ok())
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
-    }
-
-    pub fn save(self) -> std::io::Result<()> {
-        let file = Self::file().ok_or(std::io::ErrorKind::NotFound)?;
-        std::fs::create_dir_all(file.parent().expect("the file is in a folder"))?;
-        let text = serde_json::to_string_pretty(&self).expect("they are plain data");
-        std::fs::write(file, text)
-    }
-
     /// The shortcut to set in the system.
     pub fn active(self) -> Option<Shortcut> {
         self.enabled.then_some(self.open)

@@ -117,3 +117,9 @@
 - **Files:** assets/fonts/open/, src/fonts.rs, src/components/dropdown.rs, src/components/menu.rs, packaging/windows/castiel.nsi, PACKAGING.md, tests/screens.rs
 - **Verified:** `cargo test`, clippy, and fmt pass on Linux. A test picks every font in the menu and checks that the exported text differs. The menu and the captions were looked at in rendered screens. The installer change was not built.
 - **Limitations:** Adds 1.6 MB of font files to the program. Bold and italic are still drawn by the app, not taken from the fonts.
+
+## 2026-12-23 21:47 +06 — Settings saved to a JSON file
+- **What:** All settings are saved to one file, `castiel-settings.json`, and used by the next start. Before, only the shortcut, auto update, and the skipped version were saved, in two files in the config directory. The file is beside the program, or in the project folder when built from source. The Arch package and the AppImage can't have it there, so they use `castiel/` in the config directory. The Windows uninstaller asks whether to delete it.
+- **Files:** src/settings_file.rs, src/settings.rs, src/app.rs, src/update/mod.rs, src/shortcut.rs, packaging/windows/castiel.nsi, tests/screens.rs
+- **Verified:** `cargo test`, clippy, and fmt pass on Linux. Tests cover saving, starting again with saved settings, missing and bad files, and choosing the folder. The app was not started on a desktop, and the Windows installer change was not built.
+- **Limitations:** The two old files are not read; the app was never released, and none existed on the project owner's computer. One invalid value makes the app use the defaults for all settings, with a message.

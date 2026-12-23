@@ -50,7 +50,9 @@ When the shortcut is turned on in the settings, Linux desktops ask to allow it. 
 
 To try file drop on a Wayland desktop, run the app through XWayland: `WAYLAND_DISPLAY= cargo run`.
 
-To see the update dialog with the example from the design, run `cargo run -- --demo-update`. Otherwise the app checks for updates once at startup, and remembers skipped versions and the "Auto update" setting in `castiel/updates.json` in the config directory.
+To see the update dialog with the example from the design, run `cargo run -- --demo-update`. Otherwise the app checks for updates once at startup, unless "Auto update" is turned off in the settings.
+
+Settings are saved to `castiel-settings.json` in the project folder, which git ignores. Delete the file while the app isn't running to go back to the defaults.
 
 ### Acceptance tests
 

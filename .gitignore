@@ -1,5 +1,9 @@
 # Secrets
 .env
 
+# The app's settings, when it runs from this folder
+/castiel-settings.json
+/castiel-settings.json.new
+
 # Rust build output
 /target/

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use eframe::egui::{self, Color32, Context, Id, Shadow, Stroke, Visuals};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 type Palette = BTreeMap<String, BTreeMap<String, String>>;
 
@@ -17,7 +17,8 @@ static PALETTE: LazyLock<Palette> = LazyLock::new(|| {
 static PASTEL: LazyLock<Theme> = LazyLock::new(|| load(include_str!("../themes/pastel.json")));
 static DARK: LazyLock<Theme> = LazyLock::new(|| load(include_str!("../themes/dark.json")));
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ThemeChoice {
     #[default]
     Pastel,
