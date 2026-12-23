@@ -105,3 +105,9 @@
 - **Files:** src/shortcut.rs, src/components/shortcut_recorder.rs, src/settings.rs, src/background/, src/app.rs, src/editor/mod.rs, tests/screens.rs
 - **Verified:** `cargo test`, clippy, and fmt pass, and the rendered settings were compared with the design. Allowing, refusing, changing, and turning off the shortcut, and restarting the app, were tried in a separate KDE Plasma session on Wayland with simulated input. The Windows code passes clippy for the Windows target, but was never run.
 - **Limitations:** If the user picks other keys in the desktop's own dialog or settings, the app still shows the ones recorded in it.
+
+## 2026-12-23 21:08 +06 — Expander in the editor
+- **What:** The editor page has the design's grip in the bottom right corner of the window, which resizes the window when dragged. Its color is the new theme role `grip`.
+- **Files:** src/window.rs, src/app.rs, src/theme.rs, themes/, tests/screens.rs
+- **Verified:** `cargo test`, clippy, and fmt pass on Linux, and the rendered corner matches the design's position and size in the saved file. A test checks that pressing the grip asks the system to resize the window. Resizing was not tried in a live window or on Windows.
+- **Limitations:** The dark theme's grip color is not from the design. `render_screens` ran out of graphics memory partway through on this machine.

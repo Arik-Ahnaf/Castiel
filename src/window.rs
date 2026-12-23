@@ -2,8 +2,8 @@
 
 use eframe::egui::viewport::ResizeDirection;
 use eframe::egui::{
-    Context, CursorIcon, Key, PointerButton, Popup, Rect, Sense, Ui, ViewportBuilder,
-    ViewportCommand, pos2,
+    Context, CornerRadius, CursorIcon, Key, PointerButton, Popup, Rect, Sense, Ui, Vec2,
+    ViewportBuilder, ViewportCommand, pos2, vec2,
 };
 
 use crate::theme::Theme;
@@ -68,6 +68,36 @@ pub fn resize_edges(ui: &Ui) {
         if response.drag_started_by(PointerButton::Primary) {
             ui.send_viewport_cmd(ViewportCommand::BeginResize(direction));
         }
+    }
+}
+
+/// The grip in the bottom right corner of the window, which resizes it when dragged. Call this
+/// after [`resize_edges`], which would cover it otherwise.
+pub fn expander(ui: &Ui) {
+    const SIZE: Vec2 = Vec2::splat(14.0);
+    const SQUARE: Vec2 = Vec2::splat(6.0);
+    let window = ui.ctx().content_rect();
+    let rect = Rect::from_min_max(window.max - SIZE, window.max);
+    let response = ui
+        .interact(rect, ui.scope_id().with("expander"), Sense::drag())
+        .on_hover_and_drag_cursor(CursorIcon::ResizeNwSe);
+    if response.drag_started_by(PointerButton::Primary) {
+        ui.send_viewport_cmd(ViewportCommand::BeginResize(ResizeDirection::SouthEast));
+    }
+
+    let theme = Theme::of(ui.ctx());
+    let color = theme.interactive(theme.grip, &response);
+    let corner = CornerRadius {
+        se: RADIUS,
+        ..CornerRadius::ZERO
+    };
+    for (offset, corners) in [
+        (vec2(8.0, 0.0), CornerRadius::ZERO),
+        (vec2(0.0, 8.0), CornerRadius::ZERO),
+        (vec2(8.0, 8.0), corner),
+    ] {
+        let square = Rect::from_min_size(rect.min + offset, SQUARE);
+        ui.painter().rect_filled(square, corners, color);
     }
 }
 

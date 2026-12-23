@@ -8,5 +8,6 @@
   "danger": "colors_pastel.red",
   "ink": "colors_pastel.ink",
   "selection": "colors_pastel.ink",
-  "handle": "colors_pastel.orange"
+  "handle": "colors_pastel.orange",
+  "grip": "#D9D9D9"
 }
