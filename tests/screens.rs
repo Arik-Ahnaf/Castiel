@@ -1,9 +1,10 @@
 //! Drives the real app without a window, and renders the screens drawn in the design.
 
 use castiel::App;
+use castiel::editor::Tool;
 use castiel::settings::{Settings, SettingsWindow};
 use castiel::theme::ThemeChoice;
-use eframe::egui::{Key, PointerButton, Pos2, UiBuilder, Vec2, pos2};
+use eframe::egui::{CursorIcon, Key, PointerButton, Pos2, UiBuilder, Vec2, pos2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 
@@ -64,11 +65,92 @@ fn text_needs_an_image_first() {
     assert_eq!(layer_count(&harness), 0);
 }
 
+fn click(harness: &mut AppHarness, pos: Pos2) {
+    harness.hover_at(pos);
+    harness.step();
+    harness.drag_at(pos);
+    harness.step();
+    harness.drop_at(pos);
+    harness.run_steps(4);
+}
+
+fn cursor(harness: &AppHarness) -> CursorIcon {
+    harness.output().platform_output.cursor_icon
+}
+
 #[test]
-fn t_adds_a_text_layer_that_can_be_typed_in() {
+fn the_text_tool_adds_text_where_the_canvas_is_clicked() {
+    let mut harness = app(true);
+    harness.get_by_label("Add text (T)").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().editor.tool, Tool::Text);
+    assert_eq!(layer_count(&harness), 3);
+
+    // Over the canvas, the painted icon replaces the system cursor.
+    let point = pos2(180.0, 220.0);
+    harness.hover_at(point);
+    harness.run_steps(2);
+    assert_eq!(cursor(&harness), CursorIcon::None);
+
+    // Dragging with the text tool does not move the layer below.
+    let rects = |harness: &AppHarness| {
+        let document = harness.state().editor.document.as_ref().unwrap();
+        let rects = document.layers().iter().map(|layer| layer.rect);
+        rects.collect::<Vec<_>>()
+    };
+    let before = rects(&harness);
+    drag(&mut harness, pos2(205.0, 377.0), pos2(205.0, 300.0));
+    assert_eq!(rects(&harness), before);
+
+    click(&mut harness, point);
+    assert_eq!(layer_count(&harness), 4);
+    assert_eq!(selected_name(&harness).as_deref(), Some("Text 3"));
+    // The demo canvas is shown at full size, with its corner at (70, 110).
+    let center = rects(&harness)[3].center();
+    assert!(center.distance(pos2(110.0, 110.0)) < 1.0, "{center:?}");
+
+    // The next click ends the typing and adds nothing.
+    assert_eq!(harness.state().editor.tool, Tool::Select);
+    click(&mut harness, pos2(205.0, 330.0));
+    assert_eq!(layer_count(&harness), 4);
+    assert_ne!(cursor(&harness), CursorIcon::None);
+}
+
+#[test]
+fn escape_leaves_the_text_tool() {
     let mut harness = app(true);
     harness.key_press(Key::T);
-    harness.run_steps(4);
+    harness.run();
+    assert_eq!(harness.state().editor.tool, Tool::Text);
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert_eq!(harness.state().editor.tool, Tool::Select);
+}
+
+#[test]
+fn the_select_tool_replaces_the_resize_tool() {
+    let mut harness = app(true);
+    let rect = |harness: &AppHarness| {
+        let document = harness.state().editor.document.as_ref().unwrap();
+        document.layers()[2].rect
+    };
+    let before = rect(&harness);
+    harness.get_by_label("Resize").click();
+    harness.run();
+    harness.get_by_label("Select and move").click();
+    harness.run();
+    assert_eq!(harness.state().editor.tool, Tool::Select);
+    drag(&mut harness, pos2(205.0, 377.0), pos2(205.0, 337.0));
+    assert_eq!(rect(&harness).size(), before.size());
+    assert_eq!(rect(&harness).top(), before.top() - 40.0);
+}
+
+#[test]
+fn t_picks_the_text_tool_and_the_text_can_be_typed_in() {
+    let mut harness = app(true);
+    harness.key_press(Key::T);
+    harness.run();
+    click(&mut harness, pos2(205.0, 260.0));
     assert_eq!(layer_count(&harness), 4);
     assert_eq!(selected_name(&harness).as_deref(), Some("Text 3"));
 
@@ -186,8 +268,15 @@ fn render_screens() {
 
     harness.set_size(Vec2::new(1100.0, 750.0));
     harness.key_press(Key::T);
-    harness.run_steps(4);
+    harness.run();
+    click(&mut harness, pos2(505.0, 380.0));
     save(&mut harness, "editor-large");
+
+    let mut harness = app(true);
+    harness.key_press(Key::T);
+    harness.hover_at(pos2(180.0, 220.0));
+    harness.run_steps(3);
+    save(&mut harness, "editor-text-tool");
 
     for (theme, name) in [(ThemeChoice::Pastel, "pastel"), (ThemeChoice::Dark, "dark")] {
         let mut harness = app(true);

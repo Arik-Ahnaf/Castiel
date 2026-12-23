@@ -22,6 +22,7 @@ macro_rules! icons {
 
 icons! {
     ArrowDown => "arrow-down",
+    ArrowPointer => "arrow-pointer",
     Bold => "bold",
     Crop => "crop",
     Display => "display",
@@ -30,6 +31,7 @@ icons! {
     Fill => "fill",
     Gauge => "gauge",
     Gear => "gear",
+    ICursor => "i-cursor",
     Image => "image",
     Italic => "italic",
     LayerAlignBottom => "layer-align-bottom",
