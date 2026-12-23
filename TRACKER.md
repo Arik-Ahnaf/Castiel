@@ -29,3 +29,9 @@
 - **What:** Added a select tool to the tools panel for selecting and moving layers. The text tool (button or `T`) now shows the I-beam icon as the cursor and adds the text box centered where the canvas is clicked, then returns to the select tool. Esc leaves the text tool. Added the pointer and I-beam icons.
 - **Files:** src/editor/, src/icons.rs, assets/icons/, tests/screens.rs
 - **Verified:** `cargo test`, clippy, and fmt pass, and the rendered screens were checked. The cursor was not tried on a real desktop, and the design was not compared because figcraft was unavailable.
+
+## 2026-12-23 08:36 +06 — Color picker from the design
+- **What:** Replaced egui's color picker with the design's Color-Picker component: number format switch, copy button, RGB values, hex code field, preview, saturation and brightness area, and hue slider. The hex field takes six or three digits and applies them while typing.
+- **Files:** src/components/color_picker.rs, src/components/color_button.rs, assets/icons/tag.svg, tests/screens.rs
+- **Verified:** `cargo test`, clippy, and fmt pass. The rendered picker was compared with the design through figcraft. Not tried in a live window or on Windows.
+- **Limitations:** Lovelo has no `#`, so the hex field uses the built-in font's, painted twice to make it bolder.

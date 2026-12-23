@@ -1,10 +1,10 @@
 //! Drives the real app without a window, and renders the screens drawn in the design.
 
 use castiel::App;
-use castiel::editor::Tool;
+use castiel::editor::{LayerKind, Tool};
 use castiel::settings::{Settings, SettingsWindow};
 use castiel::theme::ThemeChoice;
-use eframe::egui::{CursorIcon, Key, PointerButton, Pos2, UiBuilder, Vec2, pos2};
+use eframe::egui::{Color32, CursorIcon, Event, Key, PointerButton, Pos2, UiBuilder, Vec2, pos2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 
@@ -218,6 +218,66 @@ fn the_layers_panel_selects_hides_and_minimizes() {
     assert!(harness.query_by_label("Text 1").is_none());
 }
 
+fn outline(harness: &AppHarness) -> Color32 {
+    let editor = &harness.state().editor;
+    let layer = editor.document.as_ref().unwrap().layers().last().unwrap();
+    match &layer.kind {
+        LayerKind::Text(text) => text.outline,
+        LayerKind::Image(_) => panic!("the demo's top layer is text"),
+    }
+}
+
+fn open_outline_picker(harness: &mut AppHarness) {
+    harness.get_by_label("Outline color").click();
+    harness.run();
+}
+
+#[test]
+fn the_color_picker_sets_colors_by_hex_code() {
+    let mut harness = app(true);
+    open_outline_picker(&mut harness);
+    let field = harness.get_by_label("Hex code").rect().center();
+
+    // A pasted code replaces the old one, and applies right away.
+    click(&mut harness, field);
+    harness.event(Event::Paste("#ff8000".to_owned()));
+    harness.run_steps(2);
+    assert_eq!(outline(&harness), Color32::from_rgb(0xFF, 0x80, 0));
+
+    // Incomplete codes change nothing.
+    harness.key_press_modifiers(eframe::egui::Modifiers::COMMAND, Key::A);
+    harness.run_steps(2);
+    harness.event(Event::Text("0f".to_owned()));
+    harness.run_steps(2);
+    assert_eq!(outline(&harness), Color32::from_rgb(0xFF, 0x80, 0));
+
+    // The short form works too, also when the click that closes the picker deselects the layer.
+    harness.event(Event::Text("8".to_owned()));
+    harness.run_steps(2);
+    click(&mut harness, pos2(80.0, 440.0));
+    assert_eq!(outline(&harness), Color32::from_rgb(0, 0xFF, 0x88));
+    assert!(harness.query_by_label("Hex code").is_none());
+}
+
+#[test]
+fn the_color_picker_sliders_keep_the_hue() {
+    let mut harness = app(true);
+    open_outline_picker(&mut harness);
+    let area = harness.get_by_label("Saturation and brightness").rect();
+    let hue = harness.get_by_label("Hue").rect();
+
+    // Black has no hue of its own, but the slider stays where it was put.
+    click(&mut harness, area.left_bottom() + Vec2::new(1.0, -0.5));
+    assert!(outline(&harness).r() <= 1, "{:?}", outline(&harness));
+    click(&mut harness, hue.center());
+    drag(
+        &mut harness,
+        area.center(),
+        area.right_top() + Vec2::new(40.0, -40.0),
+    );
+    assert_eq!(outline(&harness), Color32::from_rgb(0, 0xFF, 0xFF));
+}
+
 #[test]
 fn settings_only_apply_after_save() {
     let mut harness = app(false);
@@ -253,6 +313,17 @@ fn render_screens() {
     save(&mut harness, "editor-menu");
 
     let mut harness = app(true);
+    open_outline_picker(&mut harness);
+    harness.remove_cursor();
+    harness.run();
+    save(&mut harness, "editor-color-picker");
+    harness.get_by_label("Show values from 0 to 1").click();
+    harness.run();
+    harness.remove_cursor();
+    harness.run();
+    save(&mut harness, "editor-color-picker-float");
+
+    let mut harness = app(true);
     harness.get_by_label("Hide layers").click();
     harness.run();
     harness.remove_cursor();
@@ -283,6 +354,10 @@ fn render_screens() {
         theme.theme().apply(&harness.ctx);
         harness.run();
         save(&mut harness, &format!("editor-{name}"));
+        open_outline_picker(&mut harness);
+        harness.remove_cursor();
+        harness.run();
+        save(&mut harness, &format!("editor-{name}-color-picker"));
 
         let mut harness = Harness::builder()
             .with_size(SettingsWindow::SIZE)
