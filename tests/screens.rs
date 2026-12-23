@@ -4,7 +4,9 @@ use castiel::App;
 use castiel::editor::{LayerKind, Tool};
 use castiel::settings::{Settings, SettingsWindow};
 use castiel::theme::ThemeChoice;
-use eframe::egui::{Color32, CursorIcon, Event, Key, PointerButton, Pos2, UiBuilder, Vec2, pos2};
+use eframe::egui::{
+    Color32, CursorIcon, Event, Key, Modifiers, PointerButton, Pos2, UiBuilder, Vec2, pos2,
+};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 
@@ -178,6 +180,87 @@ fn dragging_moves_a_layer_unless_it_is_locked() {
     assert_eq!(top(&harness), 208.0);
 }
 
+/// Where the top layer is on the canvas. The demo starts with it selected.
+fn top_layer_position(harness: &AppHarness) -> Pos2 {
+    let document = harness.state().editor.document.as_ref().unwrap();
+    document.layers().last().unwrap().rect.min
+}
+
+#[test]
+fn arrow_keys_move_the_selected_layer() {
+    let mut harness = app(true);
+    // In a larger window the meme is zoomed in, but the steps stay canvas pixels.
+    harness.set_size(Vec2::new(1100.0, 750.0));
+    harness.run();
+    assert_eq!(top_layer_position(&harness), pos2(16.0, 248.0));
+
+    for (key, modifiers, expected) in [
+        (Key::ArrowRight, Modifiers::NONE, pos2(17.0, 248.0)),
+        (Key::ArrowDown, Modifiers::NONE, pos2(17.0, 249.0)),
+        (Key::ArrowLeft, Modifiers::NONE, pos2(16.0, 249.0)),
+        (Key::ArrowUp, Modifiers::NONE, pos2(16.0, 248.0)),
+        (Key::ArrowRight, Modifiers::SHIFT, pos2(26.0, 248.0)),
+        (Key::ArrowDown, Modifiers::SHIFT, pos2(26.0, 258.0)),
+        (Key::ArrowLeft, Modifiers::SHIFT, pos2(16.0, 258.0)),
+        (Key::ArrowUp, Modifiers::SHIFT, pos2(16.0, 248.0)),
+        (Key::ArrowUp, Modifiers::COMMAND, pos2(16.0, 248.0)),
+    ] {
+        harness.key_press_modifiers(modifiers, key);
+        harness.run();
+        assert_eq!(
+            top_layer_position(&harness),
+            expected,
+            "{modifiers:?} {key:?}"
+        );
+    }
+}
+
+#[test]
+fn arrow_keys_do_not_move_locked_or_hidden_layers() {
+    let mut harness = app(true);
+    let before = top_layer_position(&harness);
+    right_click(&mut harness, pos2(205.0, 377.0));
+    harness.get_by_label("Lock").click();
+    harness.run();
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    assert_eq!(top_layer_position(&harness), before);
+
+    let mut harness = app(true);
+    harness.get_by_label("Hide Text 2").click();
+    harness.run();
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    assert_eq!(top_layer_position(&harness), before);
+}
+
+#[test]
+fn arrow_keys_do_not_move_the_layer_while_typing() {
+    let mut harness = app(true);
+    harness.key_press(Key::T);
+    harness.run();
+    click(&mut harness, pos2(205.0, 260.0));
+    let before = top_layer_position(&harness);
+    harness.key_press(Key::ArrowLeft);
+    harness.key_press_modifiers(Modifiers::SHIFT, Key::ArrowLeft);
+    harness.run_steps(4);
+    assert_eq!(top_layer_position(&harness), before);
+
+    // Once the typing ends, they move the layer again.
+    harness.key_press(Key::Escape);
+    harness.run_steps(4);
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    assert_eq!(top_layer_position(&harness), before - Vec2::X);
+
+    open_outline_picker(&mut harness);
+    let field = harness.get_by_label("Hex code").rect().center();
+    click(&mut harness, field);
+    harness.key_press(Key::ArrowLeft);
+    harness.run_steps(4);
+    assert_eq!(top_layer_position(&harness), before - Vec2::X);
+}
+
 #[test]
 fn a_handle_resizes_the_selected_layer() {
     let mut harness = app(true);
@@ -245,7 +328,7 @@ fn the_color_picker_sets_colors_by_hex_code() {
     assert_eq!(outline(&harness), Color32::from_rgb(0xFF, 0x80, 0));
 
     // Incomplete codes change nothing.
-    harness.key_press_modifiers(eframe::egui::Modifiers::COMMAND, Key::A);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
     harness.run_steps(2);
     harness.event(Event::Text("0f".to_owned()));
     harness.run_steps(2);

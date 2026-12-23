@@ -239,6 +239,16 @@ impl Document {
         layer.rect = layer.rect.translate(offset);
     }
 
+    /// Moves a layer by `offset` canvas pixels, unless it is locked or hidden.
+    pub fn nudge(&mut self, id: LayerId, offset: Vec2) {
+        if let Some(layer) = self.layer_mut(id)
+            && layer.visible
+            && !layer.locked
+        {
+            layer.rect = layer.rect.translate(offset);
+        }
+    }
+
     /// Runs a menu action. Returns the layer that should be selected afterwards.
     pub fn apply(&mut self, id: LayerId, action: LayerAction) -> Option<LayerId> {
         let index = self.layers.iter().position(|layer| layer.id == id)?;
