@@ -1,7 +1,7 @@
 //! Drives the real app without a window, and renders the screens drawn in the design.
 
 use castiel::App;
-use castiel::editor::{LayerKind, TextAlign, Tool};
+use castiel::editor::{LayerKind, Snapshot, TextAlign, Tool};
 use castiel::settings::{Settings, SettingsWindow};
 use castiel::theme::ThemeChoice;
 use eframe::egui::{
@@ -535,6 +535,79 @@ fn settings_only_apply_after_save() {
     harness.run();
     assert_eq!(harness.state().settings.theme, ThemeChoice::Dark);
     assert!(harness.query_by_label("Save").is_none());
+}
+
+#[test]
+fn copy_and_export_need_an_image_first() {
+    for label in ["Copy", "Export"] {
+        let mut harness = app(false);
+        harness.get_by_label(label).click();
+        harness.run_steps(3);
+        assert!(shows(&harness, "Add an image first"), "{label}");
+    }
+}
+
+/// Whether `text` was painted in the last frame.
+fn shows(harness: &AppHarness, text: &str) -> bool {
+    harness.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, eframe::egui::Shape::Text(shape) if shape.galley.text() == text)
+    })
+}
+
+/// Compares the preview, drawn by the graphics card, with the exported image.
+#[test]
+#[ignore = "needs a graphics driver"]
+fn the_exported_image_matches_the_preview() {
+    let mut harness = app(true);
+    let editor = &mut harness.state_mut().editor;
+    editor.selected = None;
+    let document = editor.document.as_mut().unwrap();
+    let ids: Vec<_> = document.layers().iter().map(|layer| layer.id).collect();
+    // A see-through, turned and flipped image over the first caption.
+    let copy = document.apply(ids[0], castiel::editor::LayerAction::Duplicate);
+    let copy = copy.unwrap();
+    document.apply(copy, castiel::editor::LayerAction::PushForward);
+    let layer = document.layer_mut(copy).unwrap();
+    layer.rect = Rect::from_min_size(pos2(120.0, 10.0), Vec2::new(135.0, 150.0));
+    layer.rotation = 25.0;
+    layer.opacity = 60.0;
+    let LayerKind::Image(image) = &mut layer.kind else {
+        panic!("expected an image");
+    };
+    image.flip_vertical = true;
+    // A turned caption of several lines, with a thick outline.
+    let layer = document.layer_mut(ids[2]).unwrap();
+    layer.rotation = -12.0;
+    layer.rect = layer.rect.translate(Vec2::new(0.0, -90.0));
+    let LayerKind::Text(text) = &mut layer.kind else {
+        panic!("expected text");
+    };
+    text.text = "When it works on the very first try today".to_owned();
+    text.align = TextAlign::Justify;
+    text.bold = true;
+    text.outline_width = 5.0;
+    harness.run();
+    harness.remove_cursor();
+    harness.run();
+
+    let preview = harness.render().unwrap();
+    let document = harness.state().editor.document.as_ref().unwrap();
+    let exported = Snapshot::new(&harness.ctx, document).render().unwrap();
+    std::fs::create_dir_all("target/screens").unwrap();
+    exported.save("target/screens/exported.png").unwrap();
+    // The demo canvas is shown at full size, with its corner at (70, 110).
+    let preview = image::imageops::crop_imm(&preview, 70, 110, 270, 300).to_image();
+    preview.save("target/screens/exported-preview.png").unwrap();
+
+    let different = exported
+        .enumerate_pixels()
+        .filter(|(x, y, pixel)| {
+            let shown = preview.get_pixel(*x, *y);
+            (0..3).any(|i| pixel.0[i].abs_diff(shown.0[i]) > 3)
+        })
+        .count();
+    // The graphics card may round differently along the edges.
+    assert!(different < 150, "{different} pixels are different");
 }
 
 /// Writes the screens to `target/screens`, to compare them with the design:

@@ -10,7 +10,7 @@ All commands below run on Arch Linux. None has been run on Windows yet.
 | Windows only: Visual Studio Build Tools | "Desktop development with C++" workload | https://visualstudio.microsoft.com/downloads/ |
 | Arch only: system packages | current | `sudo pacman -S --needed base-devel wayland libxkbcommon mesa` |
 
-On Linux, native file dialogs may also need an `xdg-desktop-portal` backend for the desktop in use. Confirm the package list on the first build and correct it here.
+On Linux, the save dialog needs an `xdg-desktop-portal` backend for the desktop in use, or `zenity`. Without either, Export does nothing.
 
 ## Setup
 
@@ -42,7 +42,7 @@ cargo run -- --demo
 | Format | `cargo fmt --check` |
 | Lint | `cargo clippy --all-targets -- -D warnings` |
 | Test | `cargo test` |
-| Render the screens to `target/screens/` for comparison with the design (needs a graphics driver and Lovelo) | `cargo test --test screens -- --ignored` |
+| Compare an exported image with the preview, and render the screens to `target/screens/` for comparison with the design (needs a graphics driver and Lovelo) | `cargo test --test screens -- --ignored` |
 
 ### Acceptance tests
 
