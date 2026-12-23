@@ -2,7 +2,7 @@
 
 ## General Description
 
-Castiel is an open-source (MIT) desktop meme maker. Users paste, drop, or browse for an image, add text and image layers, then save or copy the result. It should stay lightweight and fast. Version 1 has no stickers and no project files.
+Castiel is an open-source (MIT) desktop meme maker. Users paste, drop, or browse for an image, add text and image layers, then save or copy the result. It should stay lightweight and fast. Version 1 has no stickers, no project files, and no browsing of meme APIs, which comes in version 2.
 
 ## Target OS / Browser
 
@@ -25,7 +25,7 @@ Castiel is an open-source (MIT) desktop meme maker. Users paste, drop, or browse
 | File dialogs | rfd | 0.18.0 |
 | Clipboard | arboard | 3.7.0 |
 | Tray icon and shortcut | ksni and zbus (XDG portal) on Linux; tray-icon and global-hotkey on Windows | 0.3.9, 5.19; 0.29, 0.11 |
-| OS keychain | keyring (suggested) | 4.2.0 |
+| OS keychain (version 2) | keyring (suggested) | 4.2.0 |
 | HTTP client | ureq with rustls, on background threads; no async runtime | 3.6.0 |
 | Update signatures | minisign-verify | 0.3.2 |
 | CI and releases | GitHub Actions, GitHub Releases | |
@@ -34,8 +34,8 @@ Castiel is an open-source (MIT) desktop meme maker. Users paste, drop, or browse
 
 **Process**
 - The design is the source of truth for visuals. Read it through the figcraft MCP before writing UI code, and compare each finished screen against it.
-- These requirements override the design: no stickers (the design has a sticker layer), Lovelo as the default caption font (the settings screens show Impact), a Copy button beside Export (not drawn), memegen.link in place of Reddit, a Giphy API key field in settings (not drawn), and main alignment buttons that start as center and then show the last used alignment (the design shows justify and align left).
-- Build in this order: editor, export, browse, settings, packaging and updater. Run the [tests](BUILD.md#acceptance-tests) after each stage.
+- These requirements override the design: no stickers (the design has a sticker layer), Lovelo as the default caption font (the settings screens show Impact), a Copy button beside Export (not drawn), memegen.link in place of Reddit, and main alignment buttons that start as center and then show the last used alignment (the design shows justify and align left).
+- Build in this order: editor, export, settings, packaging and updater. Browse follows in version 2. Run the [tests](BUILD.md#acceptance-tests) after each stage.
 
 **Architecture**
 - One Rust renderer produces both preview and export, so they always match.
@@ -68,16 +68,15 @@ Castiel is an open-source (MIT) desktop meme maker. Users paste, drop, or browse
 - A Copy button beside Export copies the final image to the clipboard.
 - Output is always at full canvas resolution, never preview resolution.
 
-**Browse**
+**Browse** (version 2, not part of version 1)
 - ImgFlip: free `get_memes`, filtered locally.
 - justmeme.wtf: public API at `/api/v1`, 60 requests per minute, show attribution.
-- Giphy: the user's own key, 100 calls per hour, show "Powered By GIPHY".
+- Giphy: the user's own key, entered in a settings field that is added with this feature, 100 calls per hour, show "Powered By GIPHY".
 - memegen.link replaces the Reddit tab shown in the design.
 - Add puts the image in the editor. One failing provider must not affect the others.
 
 **Settings**
 - Settings is a separate window using the scrolling layout, "Settings Page Var 1".
-- Advanced also has a Giphy API key field.
 - Themes are the design palette and a dark version of it.
 
 **Auto update** (all builds, controlled by the toggle)

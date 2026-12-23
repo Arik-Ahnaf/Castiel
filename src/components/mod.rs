@@ -13,7 +13,6 @@ mod section;
 mod segmented;
 mod shortcut_recorder;
 mod split_button;
-mod text_input;
 mod toggle;
 mod value_field;
 
@@ -29,7 +28,6 @@ pub use section::{labeled, labeled_toggle, section_header};
 pub use segmented::segmented;
 pub use shortcut_recorder::shortcut_recorder;
 pub use split_button::split_button;
-pub use text_input::secret_input;
 pub use toggle::toggle;
 pub use value_field::ValueField;
 
