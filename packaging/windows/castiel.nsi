@@ -66,7 +66,7 @@ VIAddVersionKey "LegalCopyright" "MIT License"
         Quit
       ${EndIf}
       Sleep 500
-    ${ElseIf} ${Cmd} `MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Castiel is running. Close it, then try again." IDCANCEL`
+    ${ElseIf} ${Cmd} `MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Castiel is running. Right-click its icon in the hidden icons of the taskbar and choose Quit, then try again." IDCANCEL`
       Quit
     ${EndIf}
   ${Loop}

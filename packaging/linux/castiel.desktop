@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Castiel
+Comment=Make memes from images and text
+Exec=castiel
+Icon=castiel
+Terminal=false
+Categories=Graphics;
+StartupWMClass=castiel

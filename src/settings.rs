@@ -1,16 +1,19 @@
 //! The settings window.
 //!
-//! Changes are made to a draft, and only take effect with Save. They last until
-//! the app closes, because saving them to disk is not implemented yet.
+//! Changes are made to a draft, and only take effect with Save. Most of them last until
+//! the app closes, because only the shortcut and auto update are saved to disk yet.
 
-use eframe::egui::{Rect, ScrollArea, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
+use eframe::egui::{Event, Key, Rect, ScrollArea, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
 
 use crate::components::{
     Button, Dropdown, IconButton, labeled, labeled_toggle, secret_input, section_header,
+    shortcut_recorder,
 };
 use crate::fonts::FontChoice;
 use crate::icons::Icon;
+use crate::shortcut::{Shortcut, Shortcuts};
 use crate::theme::{Theme, ThemeChoice};
+use crate::window::EscapeKey;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum UiScale {
@@ -71,6 +74,7 @@ pub struct Settings {
     pub caption_font: FontChoice,
     pub export_format: ExportFormat,
     pub snap_to_guides: bool,
+    pub shortcuts: Shortcuts,
     pub preview_quality: PreviewQuality,
     pub image_cache_mb: u32,
     pub use_gpu: bool,
@@ -89,6 +93,7 @@ impl Default for Settings {
             caption_font: FontChoice::default(),
             export_format: ExportFormat::default(),
             snap_to_guides: true,
+            shortcuts: Shortcuts::default(),
             preview_quality: PreviewQuality::default(),
             image_cache_mb: 256,
             use_gpu: true,
@@ -122,6 +127,16 @@ pub struct SettingsWindow {
     current: Section,
     /// Set for one frame after a sidebar button is clicked.
     jump_to: Option<Section>,
+    /// Whether the next keys become the shortcut.
+    recording: bool,
+    escape: EscapeKey,
+}
+
+/// How the settings window was closed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Closed {
+    Saved,
+    Canceled,
 }
 
 impl SettingsWindow {
@@ -133,20 +148,59 @@ impl SettingsWindow {
             draft: settings,
             current: Section::Appearance,
             jump_to: None,
+            recording: false,
+            escape: EscapeKey::default(),
         }
     }
 
-    /// Shows the window's content. Returns whether Save was clicked.
-    pub fn show(&mut self, ui: &mut Ui) -> bool {
-        let theme = Theme::of(ui.ctx());
+    /// Shows the window's content. Save and Esc close the window.
+    pub fn show(&mut self, ui: &mut Ui) -> Option<Closed> {
         let window = ui.max_rect();
+        self.record_shortcut(ui);
+        let escape = self.escape.pressed(ui.ctx());
+        let theme = Theme::of(ui.ctx());
         ui.painter().rect_filled(window, 0, theme.window);
 
         self.scroll_area(ui, window);
         self.sidebar(ui, window);
 
         let save = Rect::from_min_size(window.right_bottom() - vec2(90.0, 40.0), Button::SIZE);
-        ui.put(save, Button::new("Save")).clicked()
+        let saved = ui.put(save, Button::new("Save")).clicked();
+        self.escape.update(ui.ctx());
+        if saved {
+            Some(Closed::Saved)
+        } else {
+            escape.then_some(Closed::Canceled)
+        }
+    }
+
+    /// Takes all keys while a shortcut is recorded. Esc stops it.
+    fn record_shortcut(&mut self, ui: &Ui) {
+        if !self.recording {
+            return;
+        }
+        let (events, focused) = ui.input_mut(|input| {
+            let is_typed = |event: &mut Event| matches!(event, Event::Key { .. } | Event::Text(_));
+            let events: Vec<_> = input.events.extract_if(.., is_typed).collect();
+            (events, input.viewport().focused != Some(false))
+        });
+        if let Some(shortcut) = events.iter().find_map(Shortcut::pressed) {
+            self.draft.shortcuts.open = shortcut;
+            self.recording = false;
+        }
+        let is_escape = |event: &Event| {
+            let key = Key::Escape;
+            matches!(event, Event::Key { key: it, pressed: true, .. } if *it == key)
+        };
+        if !focused || events.iter().any(is_escape) {
+            self.recording = false;
+        }
+    }
+
+    /// Ends recording because the current shortcut was pressed, which the system keeps for
+    /// itself.
+    pub fn stop_recording(&mut self) {
+        self.recording = false;
     }
 
     fn sidebar(&mut self, ui: &mut Ui, window: Rect) {
@@ -281,6 +335,14 @@ impl SettingsWindow {
         );
         dropdown(ui, "Export format", &formats, &mut draft.export_format);
         labeled_toggle(ui, "Snap to guides", &mut draft.snap_to_guides);
+        let shortcuts = &mut draft.shortcuts;
+        labeled_toggle(ui, "Shortcuts", &mut shortcuts.enabled);
+        self.recording &= shortcuts.enabled;
+        labeled(ui, "Open editor", |ui| {
+            let keys = shortcuts.open.to_string();
+            let recording = &mut self.recording;
+            shortcut_recorder(ui, "Record shortcut", &keys, recording, shortcuts.enabled)
+        });
     }
 
     fn performance(&mut self, ui: &mut Ui) {
