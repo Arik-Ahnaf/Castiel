@@ -6,7 +6,7 @@ mod layers;
 mod toolbar;
 mod tools;
 
-use eframe::egui::{Align2, FontId, Key, Rect, Ui, pos2, vec2};
+use eframe::egui::{Align2, FontId, Key, Pos2, Rect, Ui, pos2, vec2};
 
 use crate::components::{Button, context_menu, menu_divider, menu_item, text_size};
 use crate::fonts::FontChoice;
@@ -17,11 +17,13 @@ pub use document::{CanvasAlign, Document, Layer, LayerAction, LayerId, LayerKind
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tool {
-    /// Drag to move a layer, drag its handles to resize it.
+    /// Click to select a layer, drag to move it, drag its handles to resize it.
     #[default]
-    Move,
+    Select,
     /// Drag anywhere on a layer to resize it.
     Resize,
+    /// Click on the canvas to add text there.
+    Text,
 }
 
 #[derive(Default)]
@@ -51,10 +53,10 @@ impl Editor {
         let theme = Theme::of(ui.ctx());
         ui.painter().rect_filled(area, 4, theme.panel);
 
-        self.handle_keys(ui, caption_font);
+        self.handle_keys(ui);
 
         if self.document.is_some() {
-            canvas::show(self, ui, area);
+            canvas::show(self, ui, area, caption_font);
         } else {
             // Centered between the two side panels, slightly above the middle.
             let center = pos2(area.center().x - 45.0, area.center().y - 13.0);
@@ -68,7 +70,7 @@ impl Editor {
         }
 
         toolbar::show(self, ui, area);
-        tools::show(self, ui, area, caption_font);
+        tools::show(self, ui, area);
         layers::show(self, ui, area);
 
         let export = Rect::from_min_size(area.right_bottom() - vec2(90.0, 40.0), Button::SIZE);
@@ -90,9 +92,19 @@ impl Editor {
         }
     }
 
-    fn add_text(&mut self, font: FontChoice) {
+    /// The text tool needs a canvas to click on.
+    fn pick_text_tool(&mut self) {
+        if self.document.is_some() {
+            self.tool = Tool::Text;
+        }
+    }
+
+    /// Adds a text layer centered on `center` and starts typing in it. Goes back to
+    /// the select tool, so that the click that ends the typing adds no other text.
+    fn add_text(&mut self, font: FontChoice, center: Pos2) {
         if let Some(document) = &mut self.document {
-            let id = document.add_text("Your text", font);
+            let id = document.add_text("Your text", font, center);
+            self.tool = Tool::Select;
             self.selected = Some(id);
             self.editing = Some(id);
         }
@@ -105,18 +117,22 @@ impl Editor {
         }
     }
 
-    fn handle_keys(&mut self, ui: &Ui, caption_font: FontChoice) {
+    fn handle_keys(&mut self, ui: &Ui) {
         if ui.ctx().egui_wants_keyboard_input() {
             return;
         }
-        let (text, delete) = ui.input(|input| {
+        let (text, cancel, delete) = ui.input(|input| {
             (
                 input.key_pressed(Key::T) && input.modifiers.is_none(),
+                input.key_pressed(Key::Escape),
                 input.key_pressed(Key::Delete),
             )
         });
         if text {
-            self.add_text(caption_font);
+            self.pick_text_tool();
+        }
+        if cancel && self.tool == Tool::Text {
+            self.tool = Tool::Select;
         }
         if let Some(id) = self.selected.filter(|_| delete) {
             self.apply(id, LayerAction::Delete);

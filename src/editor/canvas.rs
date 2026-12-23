@@ -11,12 +11,15 @@ use eframe::epaint::TextShape;
 
 use super::document::{ImageLayer, TextLayer, rotate};
 use super::{Editor, Layer, LayerId, LayerKind, Tool, layer_menu};
+use crate::fonts::FontChoice;
+use crate::icons::Icon;
 use crate::theme::Theme;
 
 /// How far from a corner the pointer still grabs its handle.
 const HANDLE_REACH: f32 = 8.0;
 /// Outside the handle, up to this far from the corner, the pointer rotates.
 const ROTATE_REACH: f32 = 20.0;
+const TEXT_CURSOR_SIZE: f32 = 26.0;
 
 /// What the pointer is doing to the selected layer.
 pub struct Drag {
@@ -62,7 +65,7 @@ impl View {
     }
 }
 
-pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect) {
+pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect, caption_font: FontChoice) {
     let Some(document) = &editor.document else {
         return;
     };
@@ -76,7 +79,15 @@ pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect) {
     let canvas = view.rect(Rect::from_min_size(Pos2::ZERO, document.size));
 
     let response = ui.interact(area, Id::unique("canvas"), Sense::click_and_drag());
-    handle_pointer(editor, ui, &response, view);
+    let placing_text = editor.tool == Tool::Text;
+    if placing_text {
+        let clicked = response.interact_pointer_pos();
+        if let Some(pointer) = clicked.filter(|&pos| response.clicked() && canvas.contains(pos)) {
+            editor.add_text(caption_font, view.to_canvas(pointer));
+        }
+    } else {
+        handle_pointer(editor, ui, &response, view);
+    }
 
     let Some(document) = &editor.document else {
         return;
@@ -100,6 +111,24 @@ pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect) {
     if let Some(layer) = editor.selected_layer_mut().filter(|layer| layer.visible) {
         paint_selection(ui, layer, view);
     }
+    if placing_text && let Some(pointer) = response.hover_pos().filter(|&pos| canvas.contains(pos))
+    {
+        paint_text_cursor(ui, pointer);
+    }
+}
+
+/// Replaces the system cursor with the text tool's icon.
+fn paint_text_cursor(ui: &Ui, pointer: Pos2) {
+    let theme = Theme::of(ui.ctx());
+    ui.set_cursor_icon(CursorIcon::None);
+    let rect = Rect::from_center_size(pointer, Vec2::splat(TEXT_CURSOR_SIZE));
+    // A light edge keeps it visible on dark images.
+    for x in [-1.0, 0.0, 1.0] {
+        for y in [-1.0, 0.0, 1.0] {
+            Icon::ICursor.paint(ui, rect.translate(vec2(x, y)), theme.handle);
+        }
+    }
+    Icon::ICursor.paint(ui, rect, theme.selection);
 }
 
 fn handle_pointer(editor: &mut Editor, ui: &Ui, response: &eframe::egui::Response, view: View) {
@@ -116,13 +145,7 @@ fn handle_pointer(editor: &mut Editor, ui: &Ui, response: &eframe::egui::Respons
         let on_handle = selected.and_then(|layer| Some((layer, handle_at(layer, view, origin)?)));
         let grabbed = on_handle.or_else(|| {
             let layer = document.layer(document.layer_at(start)?)?;
-            let kind = match editor.tool {
-                Tool::Move => DragKind::Move,
-                Tool::Resize => DragKind::Resize {
-                    corner: nearest_corner(layer, start),
-                },
-            };
-            Some((layer, kind))
+            Some((layer, body_drag(editor.tool, layer, start)))
         });
         let id = grabbed.map(|(layer, _)| layer.id);
         editor.drag = grabbed
@@ -210,6 +233,17 @@ fn handle_at(layer: &Layer, view: View, pointer: Pos2) -> Option<DragKind> {
     }
 }
 
+/// What dragging a layer by its body does, away from its handles.
+fn body_drag(tool: Tool, layer: &Layer, point: Pos2) -> DragKind {
+    if tool == Tool::Resize {
+        DragKind::Resize {
+            corner: nearest_corner(layer, point),
+        }
+    } else {
+        DragKind::Move
+    }
+}
+
 fn nearest_corner(layer: &Layer, point: Pos2) -> usize {
     let corners = layer.corners();
     (0..4)
@@ -230,12 +264,9 @@ fn cursor(editor: &Editor, response: &eframe::egui::Response, view: View) -> Opt
         let selected = editor.selected.and_then(|id| document.layer(id))?;
         let kind = handle_at(selected, view, pointer).or_else(|| {
             let point = view.to_canvas(pointer);
-            selected.contains(point).then(|| match editor.tool {
-                Tool::Move => DragKind::Move,
-                Tool::Resize => DragKind::Resize {
-                    corner: nearest_corner(selected, point),
-                },
-            })
+            selected
+                .contains(point)
+                .then(|| body_drag(editor.tool, selected, point))
         })?;
         (selected, kind)
     };

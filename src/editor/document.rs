@@ -149,7 +149,7 @@ impl Document {
             }),
         );
         for (text, top) in [("When it works", 12.0), ("On the first try", 248.0)] {
-            let id = document.add_text(text, FontChoice::Lovelo);
+            let id = document.add_text(text, FontChoice::Lovelo, Pos2::ZERO);
             if let Some(layer) = document.layer_mut(id) {
                 layer.rect = Rect::from_min_size(pos2(16.0, top), vec2(238.0, 38.0));
             }
@@ -194,13 +194,10 @@ impl Document {
         id
     }
 
-    /// Adds a caption in the middle of the canvas.
-    pub fn add_text(&mut self, text: &str, font: FontChoice) -> LayerId {
+    /// Adds a caption centered on a point on the canvas.
+    pub fn add_text(&mut self, text: &str, font: FontChoice, center: Pos2) -> LayerId {
         let size = (self.size.x * 24.0 / 270.0).max(8.0);
-        let rect = Rect::from_center_size(
-            (self.size / 2.0).to_pos2(),
-            vec2(self.size.x * 0.88, size * 1.6),
-        );
+        let rect = Rect::from_center_size(center, vec2(self.size.x * 0.88, size * 1.6));
         let number = 1 + self
             .layers
             .iter()
