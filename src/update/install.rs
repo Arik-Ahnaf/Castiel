@@ -145,22 +145,26 @@ fn replace(file: &Path, bytes: &[u8]) -> io::Result<()> {
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
     #[test]
     fn an_appimage_replaces_itself() {
-        use std::os::unix::fs::PermissionsExt;
         let folder = std::env::temp_dir().join(format!("castiel-test-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let file = folder.join("Castiel.AppImage");
         std::fs::write(&file, "old").unwrap();
-        std::fs::set_permissions(&file, PermissionsExt::from_mode(0o755)).unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
 
         let install = Install::AppImage(file.clone());
         let restart = install.apply("castiel-1.1.0-x86_64.AppImage", b"new");
         assert_eq!(restart, Ok(Restart::Program(file.clone())));
         assert_eq!(std::fs::read(&file).unwrap(), b"new");
-        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o755);
+        #[cfg(unix)]
+        {
+            let permissions = std::fs::metadata(&file).unwrap().permissions();
+            let mode = std::os::unix::fs::PermissionsExt::mode(&permissions);
+            assert_eq!(mode & 0o777, 0o755);
+        }
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
 
         std::fs::remove_dir_all(&folder).unwrap();

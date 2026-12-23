@@ -362,7 +362,6 @@ mod tests {
     }
 
     /// Finds, downloads, verifies and installs an update from a local server.
-    #[cfg(target_os = "linux")]
     #[test]
     fn an_update_is_installed_after_asking() {
         let keys = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::SlhDsa).unwrap();
