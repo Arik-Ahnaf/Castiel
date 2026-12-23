@@ -19,7 +19,7 @@ git clone https://github.com/Arik-Ahnaf/Castiel.git
 cd Castiel
 ```
 
-The app needs no environment variables. `.env` holds `GITHUB_PAT` for repository access only; keep it out of git. Users enter the Giphy key in the app's settings.
+The app needs no environment variables. `.env` holds `GITHUB_PAT` for repository access only; keep it out of git.
 
 If the Lovelo font file is in `assets/fonts/`, which git ignores, it is built into the app. Otherwise the app uses Lovelo when it is installed on the system. Without either, it uses egui's built-in font. Never commit the font file; see [PACKAGING.md](PACKAGING.md#open-decisions).
 
@@ -62,7 +62,7 @@ Run these after each stage, as far as the stage covers them. Automate what you c
 - Hidden layers are not exported; locked layers cannot be moved.
 - Cancelling the save dialog changes nothing; read-only folders show an error.
 - Copied images paste correctly into other apps on both systems.
-- Providers handle offline, timeout, rate limit, bad key, and empty results.
+- Version 2: providers handle offline, timeout, rate limit, bad key, and empty results.
 - Corrupt, huge, and transparent images do not crash the app.
 - Settings persist after restart; a corrupt settings file falls back to defaults.
 - The updater rejects a bad signature and recovers from an interrupted download.

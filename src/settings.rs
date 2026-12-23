@@ -6,8 +6,7 @@
 use eframe::egui::{Event, Key, Rect, ScrollArea, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
 
 use crate::components::{
-    Button, Dropdown, IconButton, labeled, labeled_toggle, secret_input, section_header,
-    shortcut_recorder,
+    Button, Dropdown, IconButton, labeled, labeled_toggle, section_header, shortcut_recorder,
 };
 use crate::fonts::FontChoice;
 use crate::icons::Icon;
@@ -81,7 +80,6 @@ pub struct Settings {
     pub default_provider: Provider,
     pub save_folder: SaveFolder,
     pub auto_update: bool,
-    pub giphy_key: String,
 }
 
 impl Default for Settings {
@@ -100,7 +98,6 @@ impl Default for Settings {
             default_provider: Provider::default(),
             save_folder: SaveFolder::default(),
             auto_update: true,
-            giphy_key: String::new(),
         }
     }
 }
@@ -389,9 +386,6 @@ impl SettingsWindow {
         );
         dropdown(ui, "Save folder", &folders, &mut draft.save_folder);
         labeled_toggle(ui, "Auto update", &mut draft.auto_update);
-        labeled(ui, "Giphy API key", |ui| {
-            secret_input(ui, &mut draft.giphy_key, "Paste your key")
-        });
     }
 }
 
