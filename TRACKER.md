@@ -63,3 +63,9 @@
 - **Files:** src/export.rs, src/editor/render.rs, src/editor/raster.rs, src/editor/canvas.rs, src/app.rs, tests/screens.rs
 - **Verified:** `cargo test`, clippy, and fmt pass. An ignored test compares the export with the preview pixel by pixel. In a separate KDE Wayland session, Copy was read back with `wl-paste`, and Export was saved and canceled through the real dialog. Not tried on Windows.
 - **Limitations:** Transparent parts of a meme become white, as in the preview. The settings still last only until the app closes.
+
+## 2026-12-23 11:58 +06 — Adding images by picking, pasting, and dropping
+- **What:** Clicking the empty canvas opens the system's file dialog. Ctrl+V adds a copied image or copied image files, and files can be dropped on the window. PNG, JPG, WebP, and GIF (first frame) are read on other threads. The first image sets the canvas size; later ones become layers, made smaller if they don't fit. Deleting the last layer empties the canvas again. Images keep half-size copies of themselves, so that they look smooth when shown small and never exceed the graphics card's limit. The message line moved out of the exporter.
+- **Files:** src/import.rs, src/message.rs, src/editor/picture.rs, src/editor/document.rs, src/editor/render.rs, src/editor/mod.rs, src/app.rs, src/export.rs, tests/screens.rs
+- **Verified:** `cargo test` with the ignored tests, clippy, and fmt pass. In a separate KDE Wayland session: picking, pasting an image, and pasting a file copied in Dolphin. Dropping from Dolphin was tried through XWayland. Not tried on Windows; the design was not compared because figcraft was unavailable.
+- **Limitations:** Files can't be dropped on native Wayland, because winit 0.30 doesn't support it; the empty canvas says "Paste or click to add" there. Images over 100 megapixels or 16384 pixels on a side are refused.

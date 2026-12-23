@@ -1,7 +1,10 @@
 //! The meme being edited: a canvas and its layers. Nothing here draws anything.
 
+use std::sync::Arc;
+
 use eframe::egui::{Color32, Pos2, Rect, Vec2, pos2, vec2};
 
+use super::Picture;
 use crate::fonts::FontChoice;
 
 pub type LayerId = u64;
@@ -50,10 +53,19 @@ pub struct TextLayer {
 
 #[derive(Clone, Debug)]
 pub struct ImageLayer {
-    pub uri: &'static str,
-    pub bytes: &'static [u8],
+    pub source: ImageSource,
     pub flip_horizontal: bool,
     pub flip_vertical: bool,
+}
+
+#[derive(Clone, Debug)]
+pub enum ImageSource {
+    /// A drawing that comes with the app.
+    Bundled {
+        uri: &'static str,
+        bytes: &'static [u8],
+    },
+    Picture(Arc<Picture>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,8 +184,10 @@ impl Document {
             "Image",
             Rect::from_min_size(Pos2::ZERO, document.size),
             LayerKind::Image(ImageLayer {
-                uri: "bytes://demo/cat.svg",
-                bytes: include_bytes!("../../assets/demo/cat.svg"),
+                source: ImageSource::Bundled {
+                    uri: "bytes://demo/cat.svg",
+                    bytes: include_bytes!("../../assets/demo/cat.svg"),
+                },
                 flip_horizontal: false,
                 flip_vertical: false,
             }),
@@ -222,6 +236,34 @@ impl Document {
             kind,
         });
         id
+    }
+
+    /// Adds an image in the center, made smaller if it is larger than the canvas.
+    pub fn add_image(&mut self, picture: Arc<Picture>) -> LayerId {
+        let size = picture.size();
+        let scale = (self.size / size).min_elem().min(1.0);
+        let rect = Rect::from_center_size((self.size / 2.0).to_pos2(), size * scale);
+        let numbers = self.layers.iter().filter_map(|layer| {
+            let rest = layer.name.strip_prefix("Image")?;
+            if rest.is_empty() {
+                Some(1)
+            } else {
+                rest.strip_prefix(' ')?.parse::<u32>().ok()
+            }
+        });
+        let name = match numbers.max() {
+            Some(number) => format!("Image {}", number.saturating_add(1)),
+            None => "Image".to_owned(),
+        };
+        self.add(
+            name,
+            rect,
+            LayerKind::Image(ImageLayer {
+                source: ImageSource::Picture(picture),
+                flip_horizontal: false,
+                flip_vertical: false,
+            }),
+        )
     }
 
     /// Adds a caption centered on a point on the canvas.

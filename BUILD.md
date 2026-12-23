@@ -10,7 +10,7 @@ All commands below run on Arch Linux. None has been run on Windows yet.
 | Windows only: Visual Studio Build Tools | "Desktop development with C++" workload | https://visualstudio.microsoft.com/downloads/ |
 | Arch only: system packages | current | `sudo pacman -S --needed base-devel wayland libxkbcommon mesa` |
 
-On Linux, the save dialog needs an `xdg-desktop-portal` backend for the desktop in use, or `zenity`. Without either, Export does nothing.
+On Linux, the dialogs for picking and saving images need an `xdg-desktop-portal` backend for the desktop in use, or `zenity`. Without either, they don't open.
 
 ## Setup
 
@@ -29,7 +29,7 @@ The app uses the Lovelo font when it is installed on the system, or when the fon
 cargo run
 ```
 
-Images can't be loaded yet, so the editor starts empty. To open it with the sample meme from the design:
+The editor starts empty. To open it with the sample meme from the design:
 
 ```bash
 cargo run -- --demo
@@ -43,6 +43,8 @@ cargo run -- --demo
 | Lint | `cargo clippy --all-targets -- -D warnings` |
 | Test | `cargo test` |
 | Compare an exported image with the preview, and render the screens to `target/screens/` for comparison with the design (needs a graphics driver and Lovelo) | `cargo test --test screens -- --ignored` |
+
+To try file drop on a Wayland desktop, run the app through XWayland: `WAYLAND_DISPLAY= cargo run`.
 
 ### Acceptance tests
 

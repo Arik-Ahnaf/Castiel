@@ -1,11 +1,13 @@
 //! Drives the real app without a window, and renders the screens drawn in the design.
 
 use castiel::App;
-use castiel::editor::{LayerKind, Snapshot, TextAlign, Tool};
+use castiel::editor::{Editor, EditorAction, LayerKind, Snapshot, TextAlign, Tool};
+use castiel::fonts::FontChoice;
 use castiel::settings::{Settings, SettingsWindow};
 use castiel::theme::ThemeChoice;
 use eframe::egui::{
-    Color32, CursorIcon, Event, Key, Modifiers, PointerButton, Pos2, Rect, UiBuilder, Vec2, pos2,
+    Color32, ColorImage, CursorIcon, Event, Key, Modifiers, PointerButton, Pos2, Rect, UiBuilder,
+    Vec2, pos2,
 };
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -545,6 +547,157 @@ fn copy_and_export_need_an_image_first() {
         harness.run_steps(3);
         assert!(shows(&harness, "Add an image first"), "{label}");
     }
+}
+
+fn paste_image(harness: &mut AppHarness, size: [usize; 2], color: Color32) {
+    let count = layer_count(harness);
+    let image = ColorImage::filled(size, color);
+    harness.event(Event::PasteImage(image.into()));
+    wait_until(harness, |harness| layer_count(harness) == count + 1);
+}
+
+/// Images are read on another thread.
+fn wait_until(harness: &mut AppHarness, done: impl Fn(&AppHarness) -> bool) {
+    for _ in 0..500 {
+        harness.step();
+        if done(harness) {
+            harness.run_steps(3);
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("waited too long");
+}
+
+#[derive(Debug)]
+struct TestFile(std::path::PathBuf);
+
+impl eframe::egui::DroppedFile for TestFile {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|error| error.to_string())
+    }
+}
+
+#[test]
+fn the_first_image_sets_the_canvas_size_and_others_become_layers() {
+    let mut harness = app(false);
+    paste_image(&mut harness, [800, 400], Color32::RED);
+    let canvas = |harness: &AppHarness| harness.state().editor.document.as_ref().unwrap().size;
+    assert_eq!(canvas(&harness), Vec2::new(800.0, 400.0));
+    let full = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 400.0));
+    assert_eq!(top_layer_rect(&harness), full);
+
+    // A small image keeps its size, and a large one is made to fit.
+    paste_image(&mut harness, [100, 50], Color32::GREEN);
+    let small = Rect::from_center_size(full.center(), Vec2::new(100.0, 50.0));
+    assert_eq!(top_layer_rect(&harness), small);
+    paste_image(&mut harness, [1000, 1000], Color32::BLUE);
+    let large = Rect::from_center_size(full.center(), Vec2::splat(400.0));
+    assert_eq!(top_layer_rect(&harness), large);
+    assert_eq!(canvas(&harness), full.size());
+    assert_eq!(selected_name(&harness).as_deref(), Some("Image 3"));
+
+    let document = harness.state().editor.document.as_ref().unwrap();
+    let image = Snapshot::new(&harness.ctx, document).render().unwrap();
+    assert_eq!(image.dimensions(), (800, 400));
+    assert_eq!(image.get_pixel(10, 10).0, [255, 0, 0]);
+    assert_eq!(image.get_pixel(400, 200).0, [0, 0, 255]);
+}
+
+#[test]
+fn deleting_the_last_layer_starts_over() {
+    let mut harness = app(false);
+    paste_image(&mut harness, [800, 400], Color32::RED);
+    harness.key_press(Key::Delete);
+    harness.run();
+    assert!(harness.state().editor.document.is_none());
+    paste_image(&mut harness, [30, 60], Color32::RED);
+    let document = harness.state().editor.document.as_ref().unwrap();
+    assert_eq!(document.size, Vec2::new(30.0, 60.0));
+}
+
+#[test]
+fn files_can_be_dropped_and_copied_files_pasted() {
+    let folder = std::env::temp_dir().join(format!("castiel-drop-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let image = folder.join("cat.png");
+    image::RgbImage::new(120, 80).save(&image).unwrap();
+    let text = folder.join("notes.txt");
+    std::fs::write(&text, "hello").unwrap();
+
+    // Also while the other page is open.
+    let mut harness = app(false);
+    harness.get_by_label("Browse").click();
+    harness.run();
+    let files = [&image, &text, &image].map(|path| TestFile(path.clone()));
+    for file in files {
+        let dropped = &mut harness.input_mut().dropped_files;
+        dropped.push(std::sync::Arc::new(file));
+    }
+    wait_until(&mut harness, |harness| layer_count(harness) == 2);
+    let error = "Couldn't add notes.txt: it isn't an image Castiel can open";
+    wait_until(&mut harness, |harness| shows(harness, error));
+    let document = harness.state().editor.document.as_ref().unwrap();
+    assert_eq!(document.size, Vec2::new(120.0, 80.0));
+
+    harness.event(Event::Paste(image.to_str().unwrap().to_owned()));
+    wait_until(&mut harness, |harness| layer_count(harness) == 3);
+    assert!(!shows(&harness, error));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn clicking_the_empty_canvas_asks_for_an_image() {
+    struct State {
+        editor: Editor,
+        actions: Vec<EditorAction>,
+    }
+    let mut harness = Harness::builder()
+        .with_size(castiel::app::WINDOW_SIZE)
+        .with_max_steps(20)
+        .with_context_setup(|ctx| drop(App::new(ctx, false)))
+        .build_ui_state(
+            |ui, state: &mut State| {
+                let area = ui.ctx().content_rect().shrink(20.0);
+                let font = FontChoice::BuiltIn;
+                state
+                    .actions
+                    .extend(state.editor.show(ui, area, font, true));
+            },
+            State {
+                editor: Editor::default(),
+                actions: Vec::new(),
+            },
+        );
+    let mut click = |pos: Pos2| {
+        harness.hover_at(pos);
+        harness.step();
+        harness.drag_at(pos);
+        harness.step();
+        harness.drop_at(pos);
+        harness.run();
+        std::mem::take(&mut harness.state_mut().actions)
+    };
+    // Next to the text, on it, and in a corner.
+    for pos in [pos2(150.0, 150.0), pos2(205.0, 237.0), pos2(25.0, 25.0)] {
+        assert_eq!(click(pos), [EditorAction::PickImage], "{pos:?}");
+    }
+    // The tools and layers panels are not part of the canvas.
+    for pos in [pos2(24.0, 250.0), pos2(420.0, 250.0)] {
+        assert_eq!(click(pos), [], "{pos:?}");
+    }
+    harness.state_mut().editor = Editor::demo();
+    harness.run();
+    harness.hover_at(pos2(205.0, 237.0));
+    harness.drag_at(pos2(205.0, 237.0));
+    harness.step();
+    harness.drop_at(pos2(205.0, 237.0));
+    harness.run();
+    assert!(harness.state().actions.is_empty());
 }
 
 /// Whether `text` was painted in the last frame.
