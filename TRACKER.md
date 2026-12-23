@@ -129,3 +129,9 @@
 - **Files:** packaging/linux/PKGBUILD, packaging/linux/build.sh, .gitignore, PACKAGING.md
 - **Verified:** Both packages were built. Their contents, needed libraries, and built-in font were checked. Both programs start as far as looking for a display, the AppImage in an Ubuntu 22.04 container.
 - **Limitations:** Neither was installed or opened on a desktop. They are not signed, and GitHub Actions doesn't build them yet.
+
+## 2026-12-23 22:56 +06 — Version 1.0.0, first native Windows check
+- **What:** Set the version to 1.0.0 in `Cargo.toml`, `Cargo.lock`, and the `PKGBUILD`. The app and the NSIS installer were built and run on Windows 11 for the first time, and needed no code changes. The `makensis` command in PACKAGING.md now quotes the version, because PowerShell splits it otherwise.
+- **Files:** Cargo.toml, Cargo.lock, packaging/linux/PKGBUILD, PACKAGING.md
+- **Verified:** On Windows, all tests (also the ignored ones), clippy, and fmt pass. With 0.1.0, moving, resizing, and hiding the window, copy, paste, export, and saving settings were tried, and the installer installed, updated a running copy, kept the settings, and uninstalled. The 1.0.0 installer was built with Lovelo, but not installed.
+- **Limitations:** Clicking the tray icon and its menu, pressing the shortcut, dropping files, and downloading an update were not tried. The installer is unsigned. The Linux packages were not rebuilt.

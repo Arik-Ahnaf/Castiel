@@ -4,7 +4,7 @@
 # Run it through `build.sh`, which puts the package in `dist`.
 
 pkgname=castiel
-pkgver=0.1.0
+pkgver=1.0.0
 pkgrel=1
 pkgdesc='A lightweight, fast desktop meme maker'
 arch=('x86_64')
