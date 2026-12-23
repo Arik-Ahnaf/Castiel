@@ -1,13 +1,14 @@
 //! Drives the real app without a window, and renders the screens drawn in the design.
 
 use castiel::App;
+use castiel::background::Background;
 use castiel::editor::{Editor, EditorAction, LayerKind, Snapshot, TextAlign, Tool};
 use castiel::fonts::FontChoice;
 use castiel::settings::{Settings, SettingsWindow};
 use castiel::theme::ThemeChoice;
 use eframe::egui::{
     Color32, ColorImage, CursorIcon, Event, Key, Modifiers, PointerButton, Pos2, Rect, UiBuilder,
-    Vec2, pos2,
+    Vec2, ViewportId, pos2,
 };
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -399,6 +400,99 @@ fn the_update_dialog_blocks_the_editor_until_it_is_closed() {
     harness.key_press(Key::Delete);
     harness.run();
     assert_eq!(layer_count(&harness), 2);
+}
+
+/// An app that can hide its window, unlike the one in the other tests.
+fn floating_app() -> AppHarness {
+    let mut harness = Harness::builder()
+        .with_size(castiel::app::WINDOW_SIZE)
+        .with_max_steps(20)
+        .build_eframe(|cc| {
+            let mut app = App::without_window(true, Some(Background::for_tests()));
+            app.open(&cc.egui_ctx);
+            app
+        });
+    harness.run();
+    harness
+}
+
+#[test]
+fn escape_hides_the_window_unless_something_else_needs_it() {
+    let mut harness = floating_app();
+    // The text tool, typing, a menu and the update dialog come first.
+    harness.key_press(Key::T);
+    harness.run();
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(!harness.state().is_hidden());
+
+    harness.key_press(Key::T);
+    harness.run();
+    click(&mut harness, pos2(205.0, 260.0));
+    harness.key_press(Key::Escape);
+    harness.run_steps(4);
+    assert!(!harness.state().is_hidden());
+
+    open_outline_picker(&mut harness);
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(harness.query_by_label("Hex code").is_none());
+    assert!(!harness.state().is_hidden());
+
+    harness.state_mut().updater.demo();
+    harness.run();
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(!harness.state().updater.is_open());
+    assert!(!harness.state().is_hidden());
+
+    harness.key_press(Key::Escape);
+    harness.step();
+    assert!(harness.state().is_hidden());
+
+    // A new window shows the same meme.
+    let layers = layer_count(&harness);
+    let ctx = harness.ctx.clone();
+    harness.state_mut().open(&ctx);
+    harness.run();
+    assert!(!harness.state().is_hidden());
+    assert_eq!(layer_count(&harness), layers);
+}
+
+fn set_focus(harness: &mut AppHarness, focused: bool) {
+    let viewports = &mut harness.input_mut().viewports;
+    let window = viewports.entry(ViewportId::ROOT).or_default();
+    window.focused = Some(focused);
+    harness.run_steps(20);
+}
+
+#[test]
+fn losing_the_focus_hides_the_window() {
+    let mut harness = floating_app();
+    // Not before the window had the focus.
+    set_focus(&mut harness, false);
+    assert!(!harness.state().is_hidden());
+    set_focus(&mut harness, true);
+    assert!(!harness.state().is_hidden());
+    set_focus(&mut harness, false);
+    assert!(harness.state().is_hidden());
+}
+
+#[test]
+fn escape_and_the_gear_close_the_settings_without_saving() {
+    let mut harness = app(false);
+    for by_key in [true, false] {
+        harness.get_by_label("Settings").click();
+        harness.run();
+        harness.get_by_label("Save");
+        if by_key {
+            harness.key_press(Key::Escape);
+        } else {
+            harness.get_by_label("Settings").click();
+        }
+        harness.run();
+        assert!(harness.query_by_label("Save").is_none());
+    }
 }
 
 fn outline(harness: &AppHarness) -> Color32 {

@@ -24,6 +24,7 @@ Castiel is an open-source (MIT) desktop meme maker. Users paste, drop, or browse
 | Testing | `cargo test`, with egui_kittest for the UI | 0.38.1 |
 | File dialogs | rfd | 0.18.0 |
 | Clipboard | arboard | 3.7.0 |
+| Tray icon and shortcut | ksni and zbus (XDG portal) on Linux; tray-icon and global-hotkey on Windows | 0.3.9, 5.19; 0.29, 0.11 |
 | OS keychain | keyring (suggested) | 4.2.0 |
 | HTTP client | ureq with rustls, on background threads; no async runtime | 3.6.0 |
 | Update signatures | minisign-verify | 0.3.2 |
@@ -40,6 +41,14 @@ Castiel is an open-source (MIT) desktop meme maker. Users paste, drop, or browse
 - One Rust renderer produces both preview and export, so they always match.
 - Networking runs on background threads, never on the UI thread. Thumbnails use a disk cache.
 - Settings live in the OS config directory, API keys in the OS keychain only.
+
+**Windows and background** (`src/background/`, `src/window.rs`)
+- No window has the OS title bar. Empty parts of a window drag it, and its edges resize it.
+- The app keeps running with a tray icon. Ctrl+Alt+M, the tray icon, or starting the app again shows the window. Only "Quit" in the tray menu ends the app.
+- Esc, or a click outside the app's windows, hides it. Esc first goes to an open menu, text field, tool, or the settings window. The app stays visible while a file dialog is open or an update is running.
+- Unfinished work stays in memory while the app runs. It is not saved to disk.
+- Wayland can't hide windows, so on Linux the window closes and a new one opens later, while `App` outlives both. The desktop decides where the new one appears.
+- If nothing could show a hidden window again, such as without D-Bus on Linux, closing it ends the app.
 
 **Editor**
 - The main window is resizable, at least 500x500, with panels docked to the edges.

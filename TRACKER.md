@@ -93,3 +93,9 @@
 - **Files:** src/update/, .github/workflows/windows.yml, PACKAGING.md
 - **Verified:** `cargo test`, clippy, and fmt pass on Linux. A test checks a signature made with the real private key against the key in the app. The signing commands from the workflow were run locally on a stand-in file.
 - **Limitations:** The workflow's release job has not run yet, because it needs a version tag, and no update was installed from a real release.
+
+## 2026-12-23 19:45 +06 — Floating windows, tray icon, and shortcut
+- **What:** The windows have no OS title bar and are dragged by their empty parts. The app keeps running with a tray icon and is shown by Ctrl+Alt+M, the icon, or starting it again. Esc or a click elsewhere hides it, and unfinished work stays in memory. The app only ends with "Quit" in the tray menu or for an update.
+- **Files:** src/background/, src/window.rs, src/app.rs, src/main.rs, src/settings.rs, src/update/, packaging/linux/castiel.desktop, tests/screens.rs
+- **Verified:** `cargo test`, clippy, and fmt pass. Hiding, showing, dragging, resizing, the tray menu, the shortcut, the settings window, the Export dialog, and copying were tried in a separate KDE Plasma session on Wayland with simulated input. The Windows code passes clippy for the Windows target, but was never run.
+- **Limitations:** On Wayland the window can't return to its old position. The file picker and restarting after an update were not tried with hiding. The shortcut can't be changed in the app.

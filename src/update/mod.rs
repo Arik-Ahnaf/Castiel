@@ -10,13 +10,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use eframe::egui::{Context, OpenUrl, ViewportCommand, ViewportId};
+use eframe::egui::{Context, OpenUrl};
 use minisign_verify::PublicKey;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
-pub use install::Install;
-use install::Restart;
+pub use install::{Install, Restart};
 use release::Progress;
 pub use release::{Package, Release};
 
@@ -53,6 +52,7 @@ pub struct Updater {
     key: PublicKey,
     install: Install,
     offer: Option<Offer>,
+    installed: Option<Restart>,
     sender: Sender<Event>,
     receiver: Receiver<Event>,
 }
@@ -90,6 +90,7 @@ impl Default for Updater {
             key: PublicKey::from_base64(PUBLIC_KEY).expect("the key is valid"),
             install: Install::Manual,
             offer: None,
+            installed: None,
             sender,
             receiver,
         }
@@ -191,6 +192,18 @@ impl Updater {
         self.offer.is_some()
     }
 
+    /// Whether an update is on its way, which ends with closing the app.
+    pub fn is_updating(&self) -> bool {
+        self.offer
+            .as_ref()
+            .is_some_and(|offer| !matches!(offer.step, Step::Ask | Step::Failed(_)))
+    }
+
+    /// Set once an update was installed. The app has to close now.
+    pub fn installed(&self) -> Option<&Restart> {
+        self.installed.as_ref()
+    }
+
     /// Handles what other threads finished, and shows the dialog if there is something to
     /// ask. `unsaved` says whether closing the app would lose a meme.
     pub fn show(&mut self, ctx: &Context, unsaved: bool) {
@@ -231,10 +244,7 @@ impl Updater {
                 offer.step = Step::Failed(error);
             }
             (Event::Installed(Ok(restart)), Step::Installing) => {
-                if let Restart::Program(program) = restart {
-                    let _ = std::process::Command::new(program).spawn();
-                }
-                ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
+                self.installed = Some(restart);
             }
             // From a download that was canceled.
             _ => {}

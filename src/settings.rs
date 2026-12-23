@@ -11,6 +11,7 @@ use crate::components::{
 use crate::fonts::FontChoice;
 use crate::icons::Icon;
 use crate::theme::{Theme, ThemeChoice};
+use crate::window::{self, EscapeKey};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum UiScale {
@@ -122,6 +123,14 @@ pub struct SettingsWindow {
     current: Section,
     /// Set for one frame after a sidebar button is clicked.
     jump_to: Option<Section>,
+    escape: EscapeKey,
+}
+
+/// How the settings window was closed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Closed {
+    Saved,
+    Canceled,
 }
 
 impl SettingsWindow {
@@ -133,20 +142,27 @@ impl SettingsWindow {
             draft: settings,
             current: Section::Appearance,
             jump_to: None,
+            escape: EscapeKey::default(),
         }
     }
 
-    /// Shows the window's content. Returns whether Save was clicked.
-    pub fn show(&mut self, ui: &mut Ui) -> bool {
-        let theme = Theme::of(ui.ctx());
+    /// Shows the window's content. Save and Esc close the window.
+    pub fn show(&mut self, ui: &mut Ui) -> Option<Closed> {
         let window = ui.max_rect();
-        ui.painter().rect_filled(window, 0, theme.window);
+        let escape = self.escape.pressed(ui.ctx());
+        window::background(ui);
 
         self.scroll_area(ui, window);
         self.sidebar(ui, window);
 
         let save = Rect::from_min_size(window.right_bottom() - vec2(90.0, 40.0), Button::SIZE);
-        ui.put(save, Button::new("Save")).clicked()
+        let saved = ui.put(save, Button::new("Save")).clicked();
+        self.escape.update(ui.ctx());
+        if saved {
+            Some(Closed::Saved)
+        } else {
+            escape.then_some(Closed::Canceled)
+        }
     }
 
     fn sidebar(&mut self, ui: &mut Ui, window: Rect) {

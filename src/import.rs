@@ -54,6 +54,11 @@ impl Importer {
         self.reading > 0
     }
 
+    /// Whether the dialog for picking images is open.
+    pub fn is_picking(&self) -> bool {
+        self.picking
+    }
+
     /// Returns the images that are ready, in the order to add them.
     pub fn finished(&mut self, messages: &mut MessageLine) -> Vec<Picture> {
         let mut pictures = Vec::new();

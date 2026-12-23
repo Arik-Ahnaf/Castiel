@@ -1,6 +1,7 @@
 //! Castiel, a lightweight desktop meme maker.
 
 pub mod app;
+pub mod background;
 pub mod components;
 pub mod editor;
 pub mod export;
@@ -11,5 +12,6 @@ pub mod message;
 pub mod settings;
 pub mod theme;
 pub mod update;
+pub mod window;
 
 pub use app::App;

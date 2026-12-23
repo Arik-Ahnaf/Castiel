@@ -94,6 +94,11 @@ impl Exporter {
         }
     }
 
+    /// Whether the save dialog is open, or the file is being written.
+    pub fn is_saving(&self) -> bool {
+        self.running.contains(&OutputAction::Export)
+    }
+
     pub fn is_copying(&self) -> bool {
         self.running.contains(&OutputAction::Copy)
     }

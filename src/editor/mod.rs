@@ -86,6 +86,11 @@ impl Editor {
         self.select(Some(id));
     }
 
+    /// Lets go of the layer that is being dragged.
+    pub fn stop_drag(&mut self) {
+        self.drag = None;
+    }
+
     /// Shows the editor in `area`, the green preview panel. `can_drop` says whether files
     /// can be dropped on the window.
     pub fn show(
