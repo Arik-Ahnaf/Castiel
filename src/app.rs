@@ -1,8 +1,8 @@
 //! The main window: the tabs, the current page and the settings window.
 
 use eframe::egui::{
-    Align2, Context, FontId, Rect, Stroke, StrokeKind, Ui, Vec2, ViewportBuilder, ViewportClass,
-    ViewportCommand, ViewportId, pos2, vec2,
+    Align2, Context, Event, FontId, Rect, Stroke, StrokeKind, Ui, Vec2, ViewportBuilder,
+    ViewportClass, ViewportCommand, ViewportId, pos2, vec2,
 };
 use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 
@@ -15,6 +15,7 @@ use crate::import::Importer;
 use crate::message::MessageLine;
 use crate::settings::{Settings, SettingsWindow};
 use crate::theme::Theme;
+use crate::update::Updater;
 
 /// The size of the main window in the design, which is also its smallest size.
 pub const WINDOW_SIZE: Vec2 = vec2(500.0, 500.0);
@@ -33,6 +34,7 @@ pub struct App {
     importer: Importer,
     exporter: Exporter,
     messages: MessageLine,
+    pub updater: Updater,
     /// Present while the settings window is open.
     settings_window: Option<SettingsWindow>,
 }
@@ -52,6 +54,7 @@ impl App {
             importer: Importer::default(),
             exporter: Exporter::default(),
             messages: MessageLine::default(),
+            updater: Updater::default(),
             settings_window: None,
         };
         fonts::install(ctx, app.settings.ui_font);
@@ -59,10 +62,21 @@ impl App {
         app
     }
 
+    /// Turns on checking for updates, unless the user turned it off.
+    pub fn start_updater(&mut self, ctx: &Context) {
+        self.settings.auto_update = self.updater.start(ctx);
+    }
+
     pub fn show(&mut self, ui: &mut Ui, frame: &eframe::Frame) {
         let theme = Theme::of(ui.ctx());
         let window = ui.max_rect();
         ui.painter().rect_filled(window, 0, theme.window);
+
+        self.updater.show(ui.ctx(), self.editor.document.is_some());
+        if self.updater.is_open() {
+            // The dialog has handled its keys, and the page behind it must not get any.
+            ui.input_mut(|input| input.events.retain(|event| !is_typed(event)));
+        }
 
         self.add_images(ui.ctx());
         self.exporter.update(ui.ctx(), &mut self.messages);
@@ -195,6 +209,7 @@ impl App {
             ctx.set_zoom_factor(settings.ui_scale.factor());
             ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(WINDOW_SIZE));
         }
+        self.updater.set_auto_update(ctx, settings.auto_update);
         settings.theme.theme().apply(ctx);
         self.settings = settings;
     }
@@ -204,6 +219,20 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         self.show(ui, frame);
     }
+}
+
+/// Whether an event comes from the keyboard, or from a shortcut such as paste.
+fn is_typed(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Key { .. }
+            | Event::Text(_)
+            | Event::Ime(_)
+            | Event::Copy
+            | Event::Cut
+            | Event::Paste(_)
+            | Event::PasteImage(_)
+    )
 }
 
 /// Whether files can be dropped on the window. winit 0.30 doesn't support that on Wayland.

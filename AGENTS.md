@@ -25,7 +25,8 @@ Castiel is an open-source (MIT) desktop meme maker. Users paste, drop, or browse
 | File dialogs | rfd | 0.18.0 |
 | Clipboard | arboard | 3.7.0 |
 | OS keychain | keyring (suggested) | 4.2.0 |
-| HTTP client and async runtime | TBD | |
+| HTTP client | ureq with rustls, on background threads; no async runtime | 3.6.0 |
+| Update signatures | minisign-verify | 0.3.2 |
 | CI and releases | GitHub Actions, GitHub Releases | |
 
 ## Important Behaviors
@@ -37,7 +38,7 @@ Castiel is an open-source (MIT) desktop meme maker. Users paste, drop, or browse
 
 **Architecture**
 - One Rust renderer produces both preview and export, so they always match.
-- Networking is async and never runs on the UI thread. Thumbnails use a disk cache.
+- Networking runs on background threads, never on the UI thread. Thumbnails use a disk cache.
 - Settings live in the OS config directory, API keys in the OS keychain only.
 
 **Editor**
