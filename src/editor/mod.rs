@@ -33,6 +33,9 @@ pub struct Editor {
     pub selected: Option<LayerId>,
     pub tool: Tool,
     pub layers_minimized: bool,
+    /// The alignments used last, which the toolbar offers first.
+    last_text_align: TextAlign,
+    last_canvas_align: CanvasAlign,
     /// The text layer being typed in.
     editing: Option<LayerId>,
     drag: Option<canvas::Drag>,

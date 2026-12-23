@@ -375,10 +375,14 @@ fn the_text_can_be_aligned_in_its_box() {
     let mut harness = app(true);
     let position = top_layer_position(&harness);
     assert_eq!(text_align(&harness), TextAlign::Center);
+    // The button starts as center, then shows what was used last.
+    harness.get_by_label("Center text");
     for (label, expected) in [
         ("Align text left", TextAlign::Left),
         ("Align text right", TextAlign::Right),
+        ("Justify text", TextAlign::Justify),
         ("Center text", TextAlign::Center),
+        ("Justify text", TextAlign::Justify),
     ] {
         assert!(harness.query_by_label(label).is_none());
         harness.get_by_label("More text alignments").click();
@@ -386,21 +390,28 @@ fn the_text_can_be_aligned_in_its_box() {
         harness.get_by_label(label).click();
         harness.run();
         assert_eq!(text_align(&harness), expected);
+        harness.get_by_label(label);
     }
+    assert_eq!(top_layer_position(&harness), position);
+
+    // It applies the last alignment to other layers too.
+    harness.get_by_label("Text 1").click();
+    harness.run();
     harness.get_by_label("Justify text").click();
     harness.run();
-    assert_eq!(text_align(&harness), TextAlign::Justify);
-    assert_eq!(top_layer_position(&harness), position);
+    let document = harness.state().editor.document.as_ref().unwrap();
+    let LayerKind::Text(text) = &document.layers()[1].kind else {
+        panic!("expected text");
+    };
+    assert_eq!(text.align, TextAlign::Justify);
 }
 
 #[test]
 fn text_boxes_can_be_aligned_with_the_canvas() {
     // The box is 238 by 38 on a canvas of 270 by 300.
     let mut harness = app(true);
-    harness.get_by_label("Align left").click();
-    harness.run();
-    assert_eq!(top_layer_position(&harness), pos2(0.0, 248.0));
     for (label, expected) in [
+        ("Align left", pos2(0.0, 248.0)),
         ("Align right", pos2(32.0, 248.0)),
         ("Align center", pos2(16.0, 248.0)),
         ("Align top", pos2(16.0, 0.0)),
@@ -414,7 +425,24 @@ fn text_boxes_can_be_aligned_with_the_canvas() {
         harness.run();
         assert_eq!(top_layer_position(&harness), expected, "{label}");
     }
-    assert_eq!(text_align(&harness), TextAlign::Center);
+
+    // The button repeats the last alignment.
+    harness.key_press(Key::ArrowUp);
+    harness.run();
+    harness.get_by_label("Align bottom").click();
+    harness.run();
+    assert_eq!(top_layer_position(&harness), pos2(16.0, 262.0));
+
+    // The image's buttons count as well.
+    harness.get_by_label("Image").click();
+    harness.run();
+    harness.get_by_label("Align top").click();
+    harness.run();
+    harness.get_by_label("Text 2").click();
+    harness.run();
+    harness.get_by_label("Align top").click();
+    harness.run();
+    assert_eq!(top_layer_position(&harness), pos2(16.0, 0.0));
 }
 
 #[test]

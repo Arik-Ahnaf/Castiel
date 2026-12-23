@@ -46,3 +46,8 @@
 - **Files:** src/editor/toolbar.rs, src/editor/document.rs, src/editor/canvas.rs, src/components/split_button.rs, src/components/icon_button.rs, tests/screens.rs
 - **Verified:** `cargo test`, clippy, and fmt pass. The rendered toolbar and both open menus were compared with the design through figcraft. Not tried in a live window or on Windows.
 - **Limitations:** The design does not say what the main text alignment button does; justify was chosen from its icon. Justified text is shown left-aligned while it is being typed.
+
+## 2026-12-23 09:15 +06 — Alignment buttons remember the last choice
+- **What:** The two main alignment buttons in the text toolbar start as center and then show the alignment used last, on any layer, until the app closes. Their menus hold the remaining options, so justify moved into the text menu.
+- **Files:** src/editor/toolbar.rs, src/editor/mod.rs, src/editor/document.rs, tests/screens.rs
+- **Verified:** `cargo test`, clippy, and fmt pass, and the rendered toolbar was checked. Not tried in a live window or on Windows.

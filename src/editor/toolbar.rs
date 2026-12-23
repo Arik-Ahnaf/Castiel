@@ -13,6 +13,13 @@ use crate::theme::Theme;
 
 const BUTTON_GAP: f32 = 4.0;
 
+const TEXT_ALIGNMENTS: [(TextAlign, Icon, &str); 4] = [
+    (TextAlign::Left, Icon::TextAlignLeft, "Align text left"),
+    (TextAlign::Center, Icon::TextAlignCenter, "Center text"),
+    (TextAlign::Right, Icon::TextAlignRight, "Align text right"),
+    (TextAlign::Justify, Icon::TextAlignJustify, "Justify text"),
+];
+
 const LAYER_ALIGNMENTS: [(CanvasAlign, Icon, &str); 6] = [
     (CanvasAlign::Left, Icon::LayerAlignLeft, "Align left"),
     (CanvasAlign::Center, Icon::LayerAlignCenter, "Align center"),
@@ -23,6 +30,8 @@ const LAYER_ALIGNMENTS: [(CanvasAlign, Icon, &str); 6] = [
 ];
 
 pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect) {
+    let mut last_text_align = editor.last_text_align;
+    let mut last_canvas_align = editor.last_canvas_align;
     let Some(layer) = editor.selected_layer_mut() else {
         return;
     };
@@ -47,7 +56,9 @@ pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect) {
         ui.spacing_mut().item_spacing.x = group_gap;
         ui.spacing_mut().interact_size.y = 24.0;
         match &mut layer.kind {
-            LayerKind::Text(text) => align = text_controls(ui, text),
+            LayerKind::Text(text) => {
+                align = text_controls(ui, text, &mut last_text_align, &mut last_canvas_align);
+            }
             LayerKind::Image(image) => align = image_controls(ui, image, &mut layer.rotation),
         }
         ui.add(
@@ -61,12 +72,19 @@ pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect) {
         );
     });
 
+    editor.last_text_align = last_text_align;
+    editor.last_canvas_align = align.unwrap_or(last_canvas_align);
     if let (Some(align), Some(document)) = (align, &mut editor.document) {
         document.align(id, align);
     }
 }
 
-fn text_controls(ui: &mut Ui, text: &mut TextLayer) -> Option<CanvasAlign> {
+fn text_controls(
+    ui: &mut Ui,
+    text: &mut TextLayer,
+    last_text_align: &mut TextAlign,
+    last_canvas_align: &mut CanvasAlign,
+) -> Option<CanvasAlign> {
     Dropdown::new("Font", &FontChoice::ALL)
         .compact()
         .show(ui, &mut text.font);
@@ -89,56 +107,52 @@ fn text_controls(ui: &mut Ui, text: &mut TextLayer) -> Option<CanvasAlign> {
             text.italic = !text.italic;
         }
     });
-    text_align_controls(ui, &mut text.align);
+    text_align_controls(ui, &mut text.align, last_text_align);
     group(ui, |ui| {
         color_button(ui, Icon::Fill, &mut text.fill, "Text color");
         color_button(ui, Icon::Pen, &mut text.outline, "Outline color");
     });
-    layer_align_menu(ui)
+    layer_align_controls(ui, last_canvas_align)
 }
 
-/// A button that justifies the text, and a menu with the other alignments.
-fn text_align_controls(ui: &mut Ui, align: &mut TextAlign) {
-    let theme = Theme::of(ui.ctx());
-    let mut chosen = None;
-    let justify = IconButton::new(Icon::TextAlignJustify, "Justify text")
-        .selected(*align == TextAlign::Justify);
-    let justify = split_button(ui, justify, "More text alignments", |ui| {
-        for (option, icon, label) in [
-            (TextAlign::Left, Icon::TextAlignLeft, "Align text left"),
-            (TextAlign::Center, Icon::TextAlignCenter, "Center text"),
-            (TextAlign::Right, Icon::TextAlignRight, "Align text right"),
-        ] {
-            let button = IconButton::new(icon, label)
-                .fill(theme.panel)
-                .selected(*align == option);
-            if ui.add(button).clicked() {
-                chosen = Some(option);
-            }
-        }
-    });
-    if justify.clicked() {
-        chosen = Some(TextAlign::Justify);
+/// A button for the text alignment used last, and a menu with the others.
+fn text_align_controls(ui: &mut Ui, align: &mut TextAlign, last: &mut TextAlign) {
+    let current = *align;
+    let button = |(option, icon, label)| IconButton::new(icon, label).selected(current == option);
+    if let Some(chosen) = align_controls(ui, TEXT_ALIGNMENTS, last, "More text alignments", button)
+    {
+        *align = chosen;
     }
-    *align = chosen.unwrap_or(*align);
 }
 
-/// A button that aligns the layer with the canvas's left edge, and a menu with the rest.
-fn layer_align_menu(ui: &mut Ui) -> Option<CanvasAlign> {
-    let theme = Theme::of(ui.ctx());
-    let [first, rest @ ..] = LAYER_ALIGNMENTS;
+/// A button for the canvas alignment used last, and a menu with the others.
+fn layer_align_controls(ui: &mut Ui, last: &mut CanvasAlign) -> Option<CanvasAlign> {
     let button = |(_, icon, label)| IconButton::new(icon, label).icon_size(13.2);
+    align_controls(ui, LAYER_ALIGNMENTS, last, "More alignments", button)
+}
+
+/// Returns the alignment that was clicked, which also becomes the `last` one.
+fn align_controls<T: Copy + PartialEq, const N: usize>(
+    ui: &mut Ui,
+    options: [(T, Icon, &'static str); N],
+    last: &mut T,
+    menu_label: &str,
+    button: impl Fn((T, Icon, &'static str)) -> IconButton<'static>,
+) -> Option<T> {
+    let theme = Theme::of(ui.ctx());
+    let main = options.into_iter().find(|option| option.0 == *last)?;
     let mut chosen = None;
-    let main = split_button(ui, button(first), "More alignments", |ui| {
-        for option in rest {
+    let response = split_button(ui, button(main), menu_label, |ui| {
+        for option in options.into_iter().filter(|option| option.0 != main.0) {
             if ui.add(button(option).fill(theme.panel)).clicked() {
                 chosen = Some(option.0);
             }
         }
     });
-    if main.clicked() {
-        chosen = Some(first.0);
+    if response.clicked() {
+        chosen = Some(main.0);
     }
+    *last = chosen.unwrap_or(*last);
     chosen
 }
 

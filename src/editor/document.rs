@@ -68,9 +68,10 @@ pub enum LayerAction {
 }
 
 /// How the lines of a text layer sit in its box.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextAlign {
     Left,
+    #[default]
     Center,
     Right,
     /// Stretches every line but the last to the full width.
@@ -78,9 +79,10 @@ pub enum TextAlign {
 }
 
 /// Where to line a layer up with the canvas.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CanvasAlign {
     Left,
+    #[default]
     Center,
     Right,
     Top,
