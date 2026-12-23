@@ -2,25 +2,32 @@
 //! messages, so they get their own.
 
 use std::ptr::null;
-use std::sync::Arc;
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
 
-use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HANDLE, WAIT_OBJECT_0};
 use windows_sys::Win32::System::Threading::{
-    CreateEventW, INFINITE, SetEvent, WaitForSingleObject,
+    CreateEventW, GetCurrentThreadId, INFINITE, SetEvent, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    ASFW_ANY, AllowSetForegroundWindow, DispatchMessageW, GetMessageW, MSG, TranslateMessage,
+    ASFW_ANY, AllowSetForegroundWindow, DispatchMessageW, GetMessageW, MSG, PostThreadMessageW,
+    TranslateMessage, WM_QUIT,
 };
 use windows_sys::w;
 
 use super::{AlreadyRunning, Remote, Request};
+use crate::shortcut::Shortcut;
 
-pub struct Platform;
+#[derive(Default)]
+pub struct Platform {
+    shortcut: Mutex<Option<ActiveShortcut>>,
+}
 
 impl Platform {
     pub fn start(remote: &Remote) -> Result<Option<Self>, AlreadyRunning> {
@@ -53,17 +60,57 @@ impl Platform {
         });
         let remote = remote.clone();
         std::thread::spawn(move || {
-            // They disappear when they are dropped.
-            let _shortcut = register_shortcut(&remote)
-                .inspect_err(|error| eprintln!("No global shortcut: {error}"));
+            // It disappears when it is dropped.
             let _tray =
                 add_tray_icon(&remote).inspect_err(|error| eprintln!("No tray icon: {error}"));
             handle_messages();
         });
-        Ok(Some(Self))
+        Ok(Some(Self::default()))
     }
 
-    pub fn window_is_shown(&self) {}
+    pub fn set_shortcut(&self, remote: &Remote, shortcut: Option<Shortcut>) {
+        let mut active = self.shortcut.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(last) = active.take() {
+            last.remove();
+        }
+        let Some(shortcut) = shortcut else { return };
+        *active = ActiveShortcut::set(remote, shortcut);
+        if active.is_none() {
+            remote.refuse();
+        }
+    }
+}
+
+/// A shortcut, and the thread that handles its messages.
+struct ActiveShortcut {
+    thread: JoinHandle<()>,
+    thread_id: u32,
+}
+
+impl ActiveShortcut {
+    /// `None` if the shortcut can't be set, for example because another app uses it.
+    fn set(remote: &Remote, shortcut: Shortcut) -> Option<Self> {
+        let remote = remote.clone();
+        let (sender, receiver) = channel();
+        let thread = std::thread::spawn(move || match register_shortcut(&remote, shortcut) {
+            Ok(_manager) => {
+                // SAFETY: this has no requirements.
+                let _ = sender.send(unsafe { GetCurrentThreadId() });
+                handle_messages();
+            }
+            Err(error) => eprintln!("No global shortcut: {error}"),
+        });
+        // Without an id, the thread has ended.
+        let thread_id = receiver.recv().ok()?;
+        Some(Self { thread, thread_id })
+    }
+
+    /// Returns when the shortcut is free again.
+    fn remove(self) {
+        // SAFETY: the thread has a message queue, because it made a window for the shortcut.
+        unsafe { PostThreadMessageW(self.thread_id, WM_QUIT, 0, 0) };
+        let _ = self.thread.join();
+    }
 }
 
 struct Event(HANDLE);
@@ -79,10 +126,12 @@ impl Event {
     }
 }
 
-fn register_shortcut(remote: &Remote) -> global_hotkey::Result<GlobalHotKeyManager> {
+fn register_shortcut(
+    remote: &Remote,
+    shortcut: Shortcut,
+) -> Result<GlobalHotKeyManager, Box<dyn std::error::Error>> {
     let manager = GlobalHotKeyManager::new()?;
-    let shortcut = HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyM);
-    manager.register(shortcut)?;
+    manager.register(shortcut.hotkey().parse::<HotKey>()?)?;
     let remote = remote.clone();
     GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
         if event.state() == HotKeyState::Pressed {

@@ -10,6 +10,7 @@ pub mod icons;
 pub mod import;
 pub mod message;
 pub mod settings;
+pub mod shortcut;
 pub mod theme;
 pub mod update;
 pub mod window;

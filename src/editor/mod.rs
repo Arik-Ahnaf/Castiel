@@ -118,7 +118,8 @@ impl Editor {
                 action = Some(EditorAction::PickImage);
             }
             // Centered between the two side panels, slightly above the middle.
-            let center = pos2(area.center().x - 45.0, area.center().y - 13.0);
+            let shift = if self.layers_minimized { 0.0 } else { 45.0 };
+            let center = pos2(area.center().x - shift, area.center().y - 13.0);
             ui.painter().text(
                 center,
                 Align2::CENTER_CENTER,

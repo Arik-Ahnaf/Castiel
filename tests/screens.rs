@@ -495,6 +495,41 @@ fn escape_and_the_gear_close_the_settings_without_saving() {
     }
 }
 
+#[test]
+fn the_shortcut_is_off_until_it_is_turned_on_and_can_be_recorded() {
+    let mut harness = app(false);
+    assert_eq!(harness.state().settings.shortcuts.active(), None);
+    harness.get_by_label("Settings").click();
+    harness.run();
+    harness.get_by_label("Editor").click();
+    harness.run_steps(30);
+    // Recording needs the switch to be on.
+    harness.get_by_label("Record shortcut").click();
+    harness.run_steps(2);
+    harness.key_press_modifiers(Modifiers::CTRL | Modifiers::SHIFT, Key::K);
+    harness.run_steps(2);
+    harness.get_by_label("Shortcuts").click();
+    harness.run_steps(2);
+    harness.get_by_label("Record shortcut").click();
+    harness.run_steps(2);
+    // Esc only stops recording, and a key without Ctrl or Alt is ignored.
+    harness.key_press(Key::Escape);
+    harness.run_steps(2);
+    harness.get_by_label("Record shortcut").click();
+    harness.run_steps(2);
+    harness.key_press(Key::J);
+    harness.run_steps(2);
+    harness.key_press_modifiers(Modifiers::ALT | Modifiers::SHIFT, Key::J);
+    harness.run_steps(2);
+    harness.key_press_modifiers(Modifiers::ALT, Key::L);
+    harness.run_steps(2);
+    assert_eq!(harness.state().settings.shortcuts.active(), None);
+    harness.get_by_label("Save").click();
+    harness.run();
+    let shortcut = harness.state().settings.shortcuts.active().unwrap();
+    assert_eq!(shortcut.to_string(), "Alt + Shift + J");
+}
+
 fn outline(harness: &AppHarness) -> Color32 {
     let editor = &harness.state().editor;
     let layer = editor.document.as_ref().unwrap().layers().last().unwrap();
@@ -891,6 +926,12 @@ fn render_screens() {
     }
 
     save(&mut app(false), "editor-empty");
+    let mut harness = app(false);
+    harness.get_by_label("Hide layers").click();
+    harness.run();
+    harness.remove_cursor();
+    harness.run();
+    save(&mut harness, "editor-empty-minimized");
 
     let mut harness = app(false);
     harness.state_mut().updater.demo();
@@ -1005,6 +1046,23 @@ fn render_screens() {
         theme.theme().apply(&harness.ctx);
         harness.run();
         save(&mut harness, &format!("settings-{name}"));
+        harness.get_by_label("Editor").click();
+        harness.run_steps(30);
+        save(&mut harness, &format!("settings-{name}-editor"));
+        harness.get_by_label("Shortcuts").click();
+        harness.run_steps(20);
+        harness.remove_cursor();
+        harness.run_steps(2);
+        save(&mut harness, &format!("settings-{name}-shortcut"));
+        harness.get_by_label("Record shortcut").click();
+        harness.run_steps(5);
+        save(&mut harness, &format!("settings-{name}-recording"));
+        harness.key_press_modifiers(
+            Modifiers::CTRL | Modifiers::ALT | Modifiers::SHIFT,
+            Key::PageDown,
+        );
+        harness.run_steps(5);
+        save(&mut harness, &format!("settings-{name}-recorded"));
         harness.get_by_label("Advanced").click();
         harness.run();
         harness.remove_cursor();

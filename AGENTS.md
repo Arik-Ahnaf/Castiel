@@ -43,8 +43,9 @@ Castiel is an open-source (MIT) desktop meme maker. Users paste, drop, or browse
 - Settings live in the OS config directory, API keys in the OS keychain only.
 
 **Windows and background** (`src/background/`, `src/window.rs`)
-- No window has the OS title bar. Empty parts of a window drag it, and its edges resize it.
-- The app keeps running with a tray icon. Ctrl+Alt+M, the tray icon, or starting the app again shows the window. Only "Quit" in the tray menu ends the app.
+- The main window has no OS title bar. Its empty parts drag it, and its edges resize it. The settings window has one.
+- The app keeps running with a tray icon. The tray icon, starting the app again, or the shortcut shows the window. Only "Quit" in the tray menu ends the app.
+- The shortcut is off until the user turns it on in the settings, where they can also record another one than Ctrl+Alt+M. It is set in the system through the desktop portal or `RegisterHotKey`, and freed when it is turned off or changed.
 - Esc, or a click outside the app's windows, hides it. Esc first goes to an open menu, text field, tool, or the settings window. The app stays visible while a file dialog is open or an update is running.
 - Unfinished work stays in memory while the app runs. It is not saved to disk.
 - Wayland can't hide windows, so on Linux the window closes and a new one opens later, while `App` outlives both. The desktop decides where the new one appears.

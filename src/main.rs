@@ -19,6 +19,7 @@ fn main() -> eframe::Result {
     let icon = std::sync::Arc::new(icon);
 
     let mut app = App::without_window(demo, Some(background));
+    app.load_shortcuts();
     let mut started = false;
     loop {
         let builder = ViewportBuilder::default()

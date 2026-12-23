@@ -17,6 +17,7 @@ use crate::icons::Icon;
 use crate::import::Importer;
 use crate::message::MessageLine;
 use crate::settings::{Closed, Settings, SettingsWindow};
+use crate::shortcut::{Shortcut, Shortcuts};
 use crate::theme::Theme;
 use crate::update::{Restart, Updater};
 use crate::window::{self, EscapeKey};
@@ -53,6 +54,8 @@ pub struct App {
     settings_focused: bool,
     /// `None` in tests, where the window can't hide.
     background: Option<Background>,
+    /// The shortcut that the background was last asked to set.
+    shortcut: Option<Shortcut>,
     hidden: bool,
     /// Frames until a hidden window closes, on systems that can't hide it.
     close_in: Option<u8>,
@@ -101,6 +104,7 @@ impl App {
             settings_window: None,
             settings_focused: false,
             background,
+            shortcut: None,
             hidden: true,
             close_in: None,
             settled: false,
@@ -192,6 +196,9 @@ impl App {
         while cfg!(windows) || !self.hidden {
             match self.background.as_ref().and_then(Background::poll) {
                 Some(Request::Show) => {
+                    if let Some(window) = &mut self.settings_window {
+                        window.stop_recording();
+                    }
                     if self.hidden {
                         self.shown();
                         ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
@@ -257,6 +264,11 @@ impl App {
         }
     }
 
+    /// Uses the shortcut that was saved, if it was turned on.
+    pub fn load_shortcuts(&mut self) {
+        self.settings.shortcuts = Shortcuts::load();
+    }
+
     /// Turns on checking for updates, unless the user turned it off.
     pub fn start_updater(&mut self, ctx: &Context) {
         self.settings.auto_update = self.updater.start(ctx);
@@ -268,8 +280,21 @@ impl App {
         if let Some(background) = &self.background {
             let left = SHOW_TIME - ui.input(|input| input.time);
             if left <= 0.0 {
-                background.window_is_shown();
                 self.settled = true;
+                // The desktop may ask about the shortcut, and its dialog must not end up behind
+                // the window.
+                let wanted = self.settings.shortcuts.active();
+                if self.shortcut != wanted {
+                    background.set_shortcut(wanted);
+                    self.shortcut = wanted;
+                }
+                if background.was_refused() {
+                    self.settings.shortcuts.enabled = false;
+                    self.shortcut = None;
+                    let _ = self.settings.shortcuts.save();
+                    self.messages
+                        .error("The shortcut couldn't be set".to_owned());
+                }
             } else {
                 ui.request_repaint_after(Duration::from_secs_f64(left));
             }
@@ -412,7 +437,7 @@ impl App {
         let Some(window) = self.settings_window.as_mut().filter(|_| visible) else {
             return;
         };
-        let builder = window::floating(ViewportBuilder::default())
+        let builder = ViewportBuilder::default()
             .with_title("Castiel settings")
             .with_app_id("castiel")
             .with_inner_size(SettingsWindow::SIZE)
@@ -423,9 +448,6 @@ impl App {
                 ui.set_min_size(SettingsWindow::SIZE);
             }
             let closed = window.show(ui);
-            if class != ViewportClass::EmbeddedWindow {
-                window::resize_edges(ui);
-            }
             let (focused, by_system) = ui.input(|input| {
                 let window = input.viewport();
                 (window.focused == Some(true), window.close_requested())
@@ -444,6 +466,7 @@ impl App {
     }
 
     fn apply_settings(&mut self, ctx: &Context, settings: Settings) {
+        self.messages.clear();
         if settings.ui_font != self.settings.ui_font {
             fonts::install(ctx, settings.ui_font);
         }
@@ -452,6 +475,13 @@ impl App {
             ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(WINDOW_SIZE));
         }
         self.updater.set_auto_update(ctx, settings.auto_update);
+        if settings.shortcuts != self.settings.shortcuts
+            && self.background.is_some()
+            && let Err(error) = settings.shortcuts.save()
+        {
+            let text = format!("The shortcut couldn't be saved: {error}");
+            self.messages.error(text);
+        }
         settings.theme.theme().apply(ctx);
         self.settings = settings;
     }

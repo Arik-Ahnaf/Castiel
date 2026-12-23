@@ -37,7 +37,7 @@ cargo run -- --demo
 
 Closing the window only hides the app. Choose "Quit" in its tray menu before running a new build; otherwise the running copy shows its window, and the new one ends.
 
-On Linux, the desktop asks once to allow the Ctrl+Alt+M shortcut. It only knows the app's name when `packaging/linux/castiel.desktop` is in `~/.local/share/applications/` and `castiel` is in the `PATH`.
+When the shortcut is turned on in the settings, Linux desktops ask to allow it. The desktop only knows the app's name when `packaging/linux/castiel.desktop` is in `~/.local/share/applications/` and `castiel` is in the `PATH`.
 
 ## Checks
 

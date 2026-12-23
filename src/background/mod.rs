@@ -13,6 +13,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use eframe::egui::Context;
 use image::RgbaImage;
 
+use crate::shortcut::Shortcut;
+
 #[cfg(target_os = "linux")]
 use linux as platform;
 #[cfg(windows)]
@@ -45,6 +47,7 @@ impl Background {
             sender,
             window: Arc::default(),
             asking: Arc::default(),
+            refused: Arc::default(),
         };
         let platform = platform::Platform::start(&remote)?;
         Ok(Self {
@@ -66,6 +69,7 @@ impl Background {
                 sender,
                 window: Arc::default(),
                 asking: Arc::default(),
+                refused: Arc::default(),
             },
             receiver,
         }
@@ -80,11 +84,18 @@ impl Background {
         self.remote.asking.load(Ordering::Relaxed)
     }
 
-    /// Call this once the window is on the screen, or more often.
-    pub fn window_is_shown(&self) {
+    /// Sets the system's shortcut that shows the window, instead of the last one.
+    pub fn set_shortcut(&self, shortcut: Option<Shortcut>) {
+        self.remote.asking.store(false, Ordering::Relaxed);
+        self.remote.refused.store(false, Ordering::Relaxed);
         if let Some(platform) = &self.platform {
-            platform.window_is_shown();
+            platform.set_shortcut(&self.remote, shortcut);
         }
+    }
+
+    /// Whether the last shortcut couldn't be set. Only says so once.
+    pub fn was_refused(&self) -> bool {
+        self.remote.refused.swap(false, Ordering::Relaxed)
     }
 
     /// Sets the window that has to handle the requests from now on.
@@ -111,6 +122,8 @@ struct Remote {
     window: Arc<Mutex<Option<Context>>>,
     /// Whether the desktop is asking the user to allow the shortcut.
     asking: Arc<AtomicBool>,
+    /// Whether the shortcut couldn't be set.
+    refused: Arc<AtomicBool>,
 }
 
 impl Remote {
@@ -121,6 +134,15 @@ impl Remote {
     fn send(&self, request: Request) {
         // This only fails when the app is closing.
         let _ = self.sender.send(request);
+        self.wake();
+    }
+
+    fn refuse(&self) {
+        self.refused.store(true, Ordering::Relaxed);
+        self.wake();
+    }
+
+    fn wake(&self) {
         if let Some(ctx) = &*self.window() {
             ctx.request_repaint();
         }
