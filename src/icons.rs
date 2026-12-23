@@ -51,6 +51,7 @@ icons! {
     PushToFront => "push-to-front",
     Resize => "resize",
     Sliders => "sliders",
+    Tag => "tag",
     Text => "text",
     TextAlignCenter => "text-align-center",
     TextAlignLeft => "text-align-left",

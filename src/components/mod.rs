@@ -2,6 +2,7 @@
 
 mod button;
 mod color_button;
+mod color_picker;
 mod dropdown;
 mod icon_button;
 mod layer_row;
