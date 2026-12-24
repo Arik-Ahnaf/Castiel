@@ -171,3 +171,9 @@
 - **Files:** src/editor/zoom.rs, src/editor/canvas.rs, src/editor/render.rs, src/editor/mod.rs, tests/screens.rs
 - **Verified:** `cargo test` (also the ignored screen tests), clippy, and fmt pass on Linux. Zoomed screens were rendered and looked at. Not tried on a desktop or with a real wheel or touchpad, and the Windows build was not checked.
 - **Limitations:** Letters are prepared at a few sizes, up to 512 pixels, and stretched between them to save memory, so very large ones look slightly soft while zoomed in. In the field for typing they can be smaller than the finished text.
+
+## 2026-12-25 00:10 +06 — Text boxes that fit, stretch, and rotate
+- **What:** Pulling a corner or side of a text box changes the box and no longer the font size. A box fits its text, up to 88% of the canvas width, until the user sets its width; a height set by the user is a minimum. Selected text boxes have a round handle above them for rotating, and the text toolbar has the rotation field that images had. A new text box says "Text" with all of it selected.
+- **Files:** src/editor/canvas.rs, src/editor/document.rs, src/editor/render.rs, src/editor/toolbar.rs, tests/screens.rs
+- **Verified:** `cargo test`, clippy, and fmt pass on Linux, as does the test that compares the preview with the exported image. Screens of fitted, pulled, and rotated boxes were checked by eye. Not tried with a real mouse; the Windows build is unchecked.
+- **Limitations:** Text is typed in a level field, also in a rotated box. A box with a set width can only fit its text again through undo. `render_screens` was not run to the end, because the graphics card was out of memory.

@@ -11,7 +11,7 @@ use std::time::Duration;
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
     Align, Color32, ColorImage, Context, FontDefinitions, Galley, Image, ImageData, Mesh, Painter,
-    Pos2, RawInput, Rect, Shape, Style, TextureId, Vec2, pos2,
+    Pos2, RawInput, Rect, Shape, Style, TextureId, Vec2, pos2, vec2,
 };
 use eframe::emath::{Rot2, TSTransform};
 use eframe::epaint::{Primitive, TextShape, textures::TexturesDelta};
@@ -283,12 +283,39 @@ fn paint_text(painter: &Painter, layer: &Layer, text: &TextLayer, view: View) {
     stamp(Vec2::ZERO, text.fill);
 }
 
-/// The height a text box needs for all its lines, in canvas pixels. Measures the text
-/// at the size it is painted, so that the lines break in the same places.
-pub fn text_box_height(painter: &Painter, text: &TextLayer, width: f32, view: View) -> f32 {
+/// The size a text box needs for its lines and their outline when they wrap at `width`, in
+/// canvas pixels. A box of this size breaks the lines in the same places.
+pub fn text_box_size(painter: &Painter, text: &TextLayer, width: f32, view: View) -> Vec2 {
     let galley = layout_text(painter, text, text.size * view.scale, width * view.scale);
     let first_line = galley.rows.first().map_or(0.0, |row| row.height());
-    TextLayer::line_box_height(text.size) + (galley.size().y - first_line) / view.scale
+    let height =
+        TextLayer::line_box_height(text.size) + (galley.size().y - first_line) / view.scale;
+
+    // The breaks come from this layout. Spaces at the end of a line count for them, too.
+    let (reference, reference_size) = reference_layout(painter, text, text.size, width);
+    let ends = reference.rows.iter().filter_map(|row| row.glyphs.last());
+    let widest = ends.map(|glyph| glyph.max_x()).fold(0.0, f32::max);
+    // Without an outline, there still has to be room for rounding.
+    let edge = text.outline_width.max(text.size * 0.1);
+    let width = widest / reference_size * text.size + 2.0 * edge;
+    vec2(width, height)
+}
+
+/// The lines of a text that is `size` large and wraps at `width`, laid out at a fixed size,
+/// which is also returned.
+fn reference_layout(
+    painter: &Painter,
+    text: &TextLayer,
+    size: f32,
+    width: f32,
+) -> (Arc<Galley>, f32) {
+    const REFERENCE_PIXELS: f32 = 32.0;
+
+    let reference_size = REFERENCE_PIXELS / painter.pixels_per_point();
+    let format = text_format(text, reference_size);
+    let mut job = LayoutJob::single_section(text.text.clone(), format);
+    job.wrap.max_width = width / size * reference_size;
+    (painter.layout_job(job), reference_size)
 }
 
 /// Lays the text out at `size`, with the same line breaks at every size.
@@ -296,14 +323,7 @@ pub fn text_box_height(painter: &Painter, text: &TextLayer, width: f32, view: Vi
 /// egui rounds letters to whole pixels, so a line that just fits at one zoom level may
 /// wrap at another. The breaks therefore come from a layout at a fixed size.
 fn layout_text(painter: &Painter, text: &TextLayer, size: f32, width: f32) -> Arc<Galley> {
-    const REFERENCE_PIXELS: f32 = 32.0;
-
-    let reference_size = REFERENCE_PIXELS / painter.pixels_per_point();
-    let format = text_format(text, reference_size);
-    let mut job = LayoutJob::single_section(text.text.clone(), format);
-    job.wrap.max_width = width / size * reference_size;
-    let reference = painter.layout_job(job);
-
+    let (reference, _) = reference_layout(painter, text, size, width);
     let format = text_format(text, size);
     let mut job = LayoutJob {
         halign: horizontal_align(text.align),
@@ -430,6 +450,34 @@ mod tests {
         let image = render(&document);
         assert_eq!(image.dimensions(), (2700, 3000));
         assert_eq!(image.get_pixel(1000, 1500).0, [0xCD, 0xC5, 0xF7]);
+    }
+
+    #[test]
+    fn a_fitting_box_breaks_the_text_in_the_same_places() {
+        let document = Document::demo();
+        let LayerKind::Text(text) = &document.layer(2).unwrap().kind else {
+            panic!("expected text");
+        };
+        let mut text = text.clone();
+        let ctx = Context::default();
+        crate::fonts::install(&ctx, FontChoice::BuiltIn);
+        let output = ctx.run_ui(RawInput::default(), |ui| {
+            for content in [
+                "Text",
+                "When it works on the very first try  and nobody knows",
+            ] {
+                text.text = content.to_owned();
+                for largest in (40..700).step_by(3).map(|width| width as f32) {
+                    let rows = |width| -> Vec<String> {
+                        let galley = layout_text(ui.painter(), &text, text.size, width);
+                        galley.rows.iter().map(|row| row.text()).collect()
+                    };
+                    let needed = text_box_size(ui.painter(), &text, largest, View::FULL_SIZE);
+                    assert_eq!(rows(needed.x.min(largest)), rows(largest), "{largest}");
+                }
+            }
+        });
+        output.drop_without_applying_deltas();
     }
 
     #[test]

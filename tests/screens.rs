@@ -23,9 +23,27 @@ fn app(demo: bool) -> AppHarness {
     let mut harness = Harness::builder()
         .with_size(castiel::app::WINDOW_SIZE)
         .with_max_steps(20)
-        .build_eframe(move |cc| App::new(&cc.egui_ctx, demo));
+        .build_eframe(move |cc| {
+            let mut app = App::new(&cc.egui_ctx, demo);
+            if demo {
+                app.editor = Editor::open(demo_with_set_widths());
+            }
+            app
+        });
     harness.run();
     harness
+}
+
+/// The demo with captions as wide as in the design, so that their size doesn't depend on
+/// whether the system has Lovelo.
+fn demo_with_set_widths() -> Document {
+    let mut document = Document::demo();
+    for id in [2, 3] {
+        if let LayerKind::Text(text) = &mut document.layer_mut(id).unwrap().kind {
+            text.fit_width = None;
+        }
+    }
+    document
 }
 
 fn selected_name(harness: &AppHarness) -> Option<String> {
@@ -227,10 +245,151 @@ fn a_text_box_grows_and_shrinks_while_typing() {
     harness.run_steps(4);
     let two_lines = top_layer_rect(&harness);
     assert!(two_lines.height() > one_line.height() + 15.0);
-    assert_eq!(two_lines.min, one_line.min);
+    assert_eq!(two_lines.top(), one_line.top());
     harness.key_press(Key::Backspace);
     harness.run_steps(4);
-    assert_eq!(top_layer_rect(&harness), one_line);
+    assert_eq!(top_layer_rect(&harness).height(), one_line.height());
+}
+
+fn top_text(harness: &AppHarness) -> castiel::editor::Layer {
+    document(harness).layers().last().unwrap().clone()
+}
+
+fn text_and_size(harness: &AppHarness) -> (String, f32) {
+    match top_text(harness).kind {
+        LayerKind::Text(text) => (text.text, text.size),
+        LayerKind::Image(_) => panic!("expected text"),
+    }
+}
+
+fn double_click(harness: &mut AppHarness, pos: Pos2) {
+    harness.hover_at(pos);
+    // Each step takes a quarter of a second. Don't count earlier clicks.
+    let slow =
+        |options: &mut eframe::egui::Options| options.input_options.max_double_click_delay = 2.0;
+    harness.ctx.options_mut(slow);
+    harness.run_steps(30);
+    for _ in 0..2 {
+        harness.drag_at(pos);
+        harness.step();
+        harness.drop_at(pos);
+        harness.step();
+    }
+    harness.run_steps(4);
+}
+
+/// Adds a text box and leaves it selected, without typing.
+fn add_text(harness: &mut AppHarness, at: Pos2) {
+    harness.key_press(Key::T);
+    harness.run();
+    click(harness, at);
+    harness.key_press(Key::Escape);
+    harness.run_steps(4);
+}
+
+#[test]
+fn a_new_text_box_fits_its_text_which_typing_replaces() {
+    let mut harness = app(true);
+    harness.key_press(Key::T);
+    harness.run();
+    click(&mut harness, pos2(205.0, 260.0));
+    assert_eq!(text_and_size(&harness).0, "Text");
+    let new = top_layer_rect(&harness);
+    assert!(new.width() < 90.0 && new.width() > 30.0, "{new:?}");
+
+    harness.event(Event::Text("Hi there you".to_owned()));
+    harness.run_steps(4);
+    assert_eq!(text_and_size(&harness).0, "Hi there you");
+    let typed = top_layer_rect(&harness);
+    assert!(typed.width() > new.width() + 20.0);
+    assert!((typed.center().x - new.center().x).abs() < 0.01);
+    assert_eq!(typed.height(), new.height());
+
+    // Long text wraps before it is wider than the canvas.
+    harness.event(Event::Text(" and everyone else as well".to_owned()));
+    harness.run_steps(4);
+    let wrapped = top_layer_rect(&harness);
+    assert!(wrapped.width() < 238.0, "{wrapped:?}");
+    assert!(wrapped.height() > new.height() + 15.0);
+
+    // Typing in it again starts without a selection.
+    harness.key_press(Key::Escape);
+    harness.run_steps(4);
+    let before = text_and_size(&harness).0;
+    let center = pos2(70.0, 110.0) + wrapped.center().to_vec2();
+    double_click(&mut harness, center);
+    harness.event(Event::Text("!".to_owned()));
+    harness.run_steps(4);
+    assert_eq!(text_and_size(&harness).0.len(), before.len() + 1);
+}
+
+#[test]
+fn pulling_a_text_box_keeps_the_font_size() {
+    let mut harness = app(true);
+    add_text(&mut harness, pos2(205.0, 260.0));
+    let size = text_and_size(&harness).1;
+    let on_screen = |rect: Rect| rect.translate(Vec2::new(70.0, 110.0));
+
+    // A corner, then each side.
+    for (side, offset) in [
+        (Vec2::new(1.0, 1.0), Vec2::new(40.0, 30.0)),
+        (Vec2::new(1.0, 0.0), Vec2::new(20.0, 9.0)),
+        (Vec2::new(-1.0, 0.0), Vec2::new(-20.0, 9.0)),
+        (Vec2::new(0.0, 1.0), Vec2::new(9.0, 20.0)),
+        (Vec2::new(0.0, -1.0), Vec2::new(9.0, -20.0)),
+    ] {
+        let before = top_layer_rect(&harness);
+        let shown = on_screen(before);
+        let from = shown.center() + side * shown.size() / 2.0;
+        drag(&mut harness, from, from + offset);
+        let after = top_layer_rect(&harness);
+        let grown = after.size() - before.size() - side * offset;
+        assert!(grown.length() < 0.1, "{side:?} {before:?} {after:?}");
+        assert_eq!(text_and_size(&harness).1, size);
+    }
+
+    // It keeps its size for other text, but never gets smaller than the text needs.
+    let large = top_layer_rect(&harness);
+    set_text(&mut harness, "I");
+    assert_eq!(top_layer_rect(&harness), large);
+    set_text(&mut harness, "One two");
+    let corner = on_screen(large).max;
+    drag(&mut harness, corner, corner - Vec2::new(90.0, 85.0));
+    let small = top_layer_rect(&harness);
+    assert!(small.height() > 38.0 && small.width() < large.width() - 80.0);
+    assert!(small.min.distance(large.min) < 0.1);
+    undo(&mut harness);
+    assert_eq!(top_layer_rect(&harness), large);
+}
+
+#[test]
+fn a_text_box_can_be_rotated_while_zoomed_in() {
+    let mut harness = app(true);
+    add_text(&mut harness, pos2(205.0, 260.0));
+    let before = top_text(&harness);
+    scroll(&mut harness, pos2(205.0, 260.0), 3.0);
+    let canvas = shown_canvas(&harness);
+    let scale = canvas.width() / 270.0;
+    let screen = |point: Pos2| canvas.min + point.to_vec2() * scale;
+    let center = screen(before.rect.center());
+
+    // The round handle above the box, moved to the right of it.
+    let up = before.rect.height() / 2.0 * scale + 22.0;
+    drag(&mut harness, center - Vec2::Y * up, center + Vec2::X * up);
+    let turned = top_text(&harness);
+    assert!((turned.rotation - 90.0).abs() < 0.5, "{}", turned.rotation);
+    assert_eq!(turned.rect, before.rect);
+
+    // Its right side is at the bottom now.
+    let bottom = center + Vec2::Y * before.rect.width() / 2.0 * scale;
+    drag(&mut harness, bottom, bottom + Vec2::Y * 20.0 * scale);
+    let pulled = top_text(&harness);
+    let grown = pulled.rect.width() - before.rect.width();
+    assert!((grown - 20.0).abs() < 0.2, "{grown}");
+    assert_eq!(pulled.rect.height(), before.rect.height());
+    // The other end stays.
+    assert!(pulled.corners()[0].distance(turned.corners()[0]) < 0.1);
+    harness.get_by_label("Font");
 }
 
 #[test]
@@ -507,11 +666,13 @@ fn arrow_keys_do_not_move_the_layer_while_typing() {
 #[test]
 fn a_handle_resizes_the_selected_layer() {
     let mut harness = app(true);
-    drag(&mut harness, pos2(324.0, 396.0), pos2(205.0, 377.0));
-    let document = harness.state().editor.document.as_ref().unwrap();
-    let rect = document.layers()[2].rect;
-    assert_eq!(rect.min, pos2(16.0, 248.0));
-    assert!((rect.width() - 119.0).abs() < 1.0, "{rect:?}");
+    harness.get_by_label("Image").click();
+    harness.run();
+    drag(&mut harness, pos2(340.0, 410.0), pos2(205.0, 260.0));
+    let rect = document(&harness).layers()[0].rect;
+    let expected = Rect::from_min_size(Pos2::ZERO, Vec2::new(135.0, 150.0));
+    assert!(rect.max.distance(expected.max) < 1.0, "{rect:?}");
+    assert!(rect.min.distance(expected.min) < 0.01, "{rect:?}");
 }
 
 #[test]
@@ -1815,4 +1976,36 @@ fn render_zoomed_screens() {
         let image = harness.render().unwrap();
         image.save(format!("target/screens/{name}.png")).unwrap();
     }
+}
+
+/// Writes text boxes that were pulled and rotated to `target/screens`.
+#[test]
+#[ignore = "needs a graphics driver"]
+fn render_text_boxes() {
+    fn save(harness: &mut AppHarness, name: &str) {
+        let image = harness.render().unwrap();
+        image.save(format!("target/screens/{name}.png")).unwrap();
+    }
+    std::fs::create_dir_all("target/screens").unwrap();
+    let mut harness = app(true);
+    harness.state_mut().editor = Editor::demo();
+    harness.run();
+    save(&mut harness, "text-fits");
+    harness.key_press(Key::T);
+    harness.run();
+    click(&mut harness, pos2(205.0, 220.0));
+    save(&mut harness, "text-new");
+    harness.key_press(Key::Escape);
+    harness.run_steps(4);
+    let corner = pos2(70.0, 110.0) + top_layer_rect(&harness).max.to_vec2();
+    drag(&mut harness, corner, corner + Vec2::new(30.0, 40.0));
+    let id = top_text(&harness).id;
+    let document = harness.state_mut().editor.document.as_mut().unwrap();
+    document.layer_mut(id).unwrap().rotation = 30.0;
+    scroll(&mut harness, pos2(205.0, 220.0), 2.0);
+    save(&mut harness, "text-pulled");
+    let center = shown_canvas(&harness);
+    let center = center.min + top_layer_rect(&harness).center().to_vec2() * center.width() / 270.0;
+    double_click(&mut harness, center);
+    save(&mut harness, "text-pulled-typing");
 }
