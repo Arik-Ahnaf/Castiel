@@ -153,3 +153,9 @@
 - **Files:** src/app.rs, src/main.rs, assets/icons/thumbtack.svg, tests/screens.rs, AGENTS.md
 - **Verified:** `cargo test` (also the ignored screen tests), clippy, and fmt pass on Linux. Both states of the button were compared with the design's values in rendered screens. Bringing a covered window to the front was not tried on a desktop, and the Windows build was not checked.
 - **Limitations:** The design doesn't say what the pin does. It is off again after the app restarts.
+
+## 2026-12-24 10:23 +06 — Version 1.1.0, first release through the Windows workflow
+- **What:** Set the version to 1.1.0 and tagged it. The draft release has the Arch package and the AppImage, built and signed by hand, and the Windows installer, built and signed by the workflow, which ran its release job for the first time.
+- **Files:** Cargo.toml, Cargo.lock, packaging/linux/PKGBUILD
+- **Verified:** `cargo test`, clippy, and fmt pass on Linux; tests and clippy pass in the workflow on Windows Server 2025, which also installed, updated, and uninstalled the installer. All three files, downloaded again from the draft, match the public key in the app.
+- **Limitations:** None of the 1.1.0 files was opened on a real desktop, and an update from 1.0.0 was not tried.
