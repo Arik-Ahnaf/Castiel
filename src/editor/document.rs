@@ -317,6 +317,17 @@ impl Document {
         id
     }
 
+    /// Changes the size of the canvas and keeps the layers as they are. They stay at the same
+    /// place from the center, so the canvas is cut off or extended equally on opposite sides.
+    pub fn set_size(&mut self, size: Vec2) {
+        // Whole pixels, so that images stay sharp.
+        let offset = ((size - self.size) / 2.0).round();
+        self.size = size;
+        for layer in &mut self.layers {
+            layer.rect = layer.rect.translate(offset);
+        }
+    }
+
     /// Makes every text box as high as `height` says its text needs at the box's width.
     pub fn fit_text_boxes(&mut self, height: impl Fn(&TextLayer, f32) -> f32) {
         for layer in &mut self.layers {
@@ -439,6 +450,20 @@ mod tests {
         let id = small.paste(&text);
         let rect = small.layer(id).unwrap().rect;
         assert_eq!(rect.center(), pos2(50.0, 50.0));
+    }
+
+    #[test]
+    fn a_new_canvas_size_keeps_the_layers_around_the_center() {
+        let mut document = Document::demo();
+        let before = document.clone();
+        document.set_size(vec2(371.0, 200.0));
+        assert_eq!(document.size, vec2(371.0, 200.0));
+        for (layer, old) in document.layers().iter().zip(before.layers()) {
+            // Half a pixel to the right is rounded away.
+            assert_eq!(layer.rect, old.rect.translate(vec2(51.0, -50.0)));
+        }
+        document.set_size(before.size);
+        assert_eq!(document, before);
     }
 
     #[test]

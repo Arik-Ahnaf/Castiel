@@ -10,6 +10,7 @@ use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 
 use crate::about::AboutWindow;
 use crate::background::{self, Background, Request};
+use crate::canvas_size::{CanvasSizeDialog, Choice};
 use crate::components::{IconButton, segmented, text_size};
 use crate::editor::{Editor, EditorAction, OutputAction, Tool};
 use crate::export::Exporter;
@@ -58,6 +59,8 @@ pub struct App {
     settings_window: Option<SettingsWindow>,
     /// Present while the About window is open.
     about_window: Option<AboutWindow>,
+    /// Present while the dialog for the canvas size is open.
+    canvas_size: Option<CanvasSizeDialog>,
     /// Whether one of these two has the focus.
     child_focused: bool,
     /// `None` in tests, where the window can't hide.
@@ -116,6 +119,7 @@ impl App {
             updater: Updater::default(),
             settings_window: None,
             about_window: None,
+            canvas_size: None,
             child_focused: false,
             background,
             shortcut: None,
@@ -382,7 +386,8 @@ impl App {
         window::background(ui);
 
         let leaves_text_tool = self.page == Page::Edit && self.editor.tool == Tool::Text;
-        if self.escape.pressed(ui.ctx()) && !leaves_text_tool && !self.updater.is_open() {
+        let has_dialog = self.updater.is_open() || self.canvas_size.is_some();
+        if self.escape.pressed(ui.ctx()) && !leaves_text_tool && !has_dialog {
             self.hide(ui.ctx());
         }
 
@@ -398,7 +403,11 @@ impl App {
             self.settings.skipped_update = Some(skipped.clone());
             self.save_settings();
         }
-        if self.updater.is_open() {
+        let has_dialog = self.updater.is_open() || self.canvas_size.is_some();
+        if !self.updater.is_open() {
+            self.show_canvas_size(ui.ctx());
+        }
+        if has_dialog {
             // The dialog has handled its keys, and the page behind it must not get any.
             ui.input_mut(|input| input.events.retain(|event| !is_typed(event)));
         }
@@ -569,6 +578,10 @@ impl App {
             MenuAction::New => self.editor.clear(),
             MenuAction::OpenImage => self.importer.pick(ctx, frame),
             MenuAction::Export => self.output(OutputAction::Export, ctx, frame),
+            MenuAction::CanvasSize => {
+                let document = self.editor.document.as_ref();
+                self.canvas_size = document.map(|it| CanvasSizeDialog::new(it.size));
+            }
             MenuAction::Undo => self.editor.undo(),
             MenuAction::Redo => self.editor.redo(),
             MenuAction::Cut => self.editor.cut(ctx),
@@ -599,6 +612,20 @@ impl App {
         }
         // Everything else changes the meme, so show it.
         self.page = Page::Edit;
+    }
+
+    fn show_canvas_size(&mut self, ctx: &Context) {
+        let Some(dialog) = &mut self.canvas_size else {
+            return;
+        };
+        let Some(choice) = dialog.show(ctx) else {
+            return;
+        };
+        if let (Choice::Set(size), Some(document)) = (choice, &mut self.editor.document) {
+            document.set_size(size);
+        }
+        self.canvas_size = None;
+        ctx.request_repaint();
     }
 
     fn show_settings(&mut self, ctx: &Context) {
