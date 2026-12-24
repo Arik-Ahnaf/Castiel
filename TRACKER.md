@@ -165,3 +165,9 @@
 - **Files:** src/canvas_size.rs, src/app.rs, src/menubar.rs, src/editor/document.rs, assets/icons/, tests/screens.rs
 - **Verified:** `cargo test` (also the ignored screen tests), clippy, and fmt pass on Linux. The menu and both states of the link button were compared with the design's values in rendered screens. Not tried on a desktop, and the Windows build was not checked.
 - **Limitations:** The design doesn't say what happens to the layers, or where the canvas grows.
+
+## 2026-12-24 23:40 +06 — Scroll to zoom
+- **What:** The mouse wheel zooms the canvas in and out at the pointer, also with Ctrl or by pinching a touchpad. Dragging with the middle mouse button moves the zoomed view. All the way out shows the whole canvas, as before. Only the view changes, not the meme, the export, or the undo steps. Another canvas, or another canvas size, starts zoomed out.
+- **Files:** src/editor/zoom.rs, src/editor/canvas.rs, src/editor/render.rs, src/editor/mod.rs, tests/screens.rs
+- **Verified:** `cargo test` (also the ignored screen tests), clippy, and fmt pass on Linux. Zoomed screens were rendered and looked at. Not tried on a desktop or with a real wheel or touchpad, and the Windows build was not checked.
+- **Limitations:** Letters are prepared at a few sizes, up to 512 pixels, and stretched between them to save memory, so very large ones look slightly soft while zoomed in. In the field for typing they can be smaller than the finished text.

@@ -2,8 +2,8 @@
 
 use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{
-    Align, Color32, CursorIcon, Frame, Id, Key, PointerButton, Pos2, Rect, Sense, Shape, Stroke,
-    StrokeKind, TextEdit, Ui, Vec2, vec2,
+    Align, Color32, CursorIcon, Frame, Id, Key, Painter, PointerButton, Pos2, Rect, Sense, Shape,
+    Stroke, StrokeKind, TextEdit, Ui, Vec2, vec2,
 };
 
 use super::render::{View, horizontal_align, paint_layer, text_box_height};
@@ -43,10 +43,17 @@ pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect, caption_font: FontChoi
         area.min + vec2(50.0, 60.0),
         area.max - vec2(layers_width + 10.0, 60.0),
     );
-    let view = View::fit(document.size, region);
+    let fit = View::fit(document.size, region);
+    let response = ui.interact(area, Id::unique("canvas"), Sense::click_and_drag());
+    // The field for typing covers the canvas.
+    let field = editor.editing.map(text_field_id);
+    let field = field.and_then(|id| ui.ctx().read_response(id));
+    let hovered = response.hovered() || field.is_some_and(|field| field.hovered());
+    let view = editor
+        .zoom
+        .update(document.size, region, &response, hovered);
     let canvas = view.rect(Rect::from_min_size(Pos2::ZERO, document.size));
 
-    let response = ui.interact(area, Id::unique("canvas"), Sense::click_and_drag());
     let placing_text = editor.tool == Tool::Text;
     if placing_text {
         let clicked = response.interact_pointer_pos();
@@ -62,12 +69,14 @@ pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect, caption_font: FontChoi
     };
     // The heights also depend on the size of the window, which is nothing to undo.
     let unchanged = editor.history.is_current(Some(document));
-    document.fit_text_boxes(|text, width| text_box_height(ui.painter(), text, width, view));
+    document.fit_text_boxes(|text, width| text_box_height(ui.painter(), text, width, fit));
     if unchanged {
         editor.history.absorb(Some(document));
     }
-    ui.painter().rect_filled(canvas, 4, Color32::WHITE);
-    let painter = ui.painter().with_clip_rect(canvas.intersect(area));
+    // A canvas that is zoomed in reaches below the panels, but not out of the preview.
+    let preview = ui.painter().with_clip_rect(area);
+    preview.rect_filled(canvas, 4, Color32::WHITE);
+    let painter = preview.with_clip_rect(canvas.intersect(area));
     for layer in document.layers() {
         if layer.visible && editor.editing != Some(layer.id) {
             // An image that is still loading asks for another frame by itself.
@@ -81,10 +90,10 @@ pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect, caption_font: FontChoi
         editor.apply(id, action);
     }
     if let Some(id) = editor.editing {
-        edit_text(editor, ui, id, view);
+        edit_text(editor, ui, area, id, view);
     }
     if let Some(layer) = editor.selected_layer_mut().filter(|layer| layer.visible) {
-        paint_selection(ui, layer, view);
+        paint_selection(&preview, layer, view);
     }
     if placing_text && let Some(pointer) = response.hover_pos().filter(|&pos| canvas.contains(pos))
     {
@@ -262,17 +271,16 @@ fn cursor(editor: &Editor, response: &eframe::egui::Response, view: View) -> Opt
     })
 }
 
-fn paint_selection(ui: &Ui, layer: &Layer, view: View) {
-    let theme = Theme::of(ui.ctx());
+fn paint_selection(painter: &Painter, layer: &Layer, view: View) {
+    let theme = Theme::of(painter.ctx());
     let stroke = Stroke::new(2.0, theme.selection);
     let corners = layer.corners().map(|corner| view.to_screen(corner));
-    ui.painter()
-        .add(Shape::closed_line(corners.to_vec(), stroke));
+    painter.add(Shape::closed_line(corners.to_vec(), stroke));
     if layer.locked {
         return;
     }
     for corner in corners {
-        ui.painter().rect(
+        painter.rect(
             Rect::from_center_size(corner, Vec2::splat(8.0)),
             0,
             theme.handle,
@@ -282,8 +290,12 @@ fn paint_selection(ui: &Ui, layer: &Layer, view: View) {
     }
 }
 
+fn text_field_id(layer: LayerId) -> Id {
+    Id::unique(("edit-text", layer))
+}
+
 /// Puts a text field over the layer until it loses focus.
-fn edit_text(editor: &mut Editor, ui: &mut Ui, id: LayerId, view: View) {
+fn edit_text(editor: &mut Editor, ui: &mut Ui, area: Rect, id: LayerId, view: View) {
     let layer = editor.document.as_mut().and_then(|d| d.layer_mut(id));
     let Some(layer) = layer else {
         editor.editing = None;
@@ -296,15 +308,16 @@ fn edit_text(editor: &mut Editor, ui: &mut Ui, id: LayerId, view: View) {
     };
 
     let theme = Theme::of(ui.ctx());
-    let size = text.size * view.scale;
-    let field_id = Id::unique(("edit-text", id));
+    let size = view.text_field_size(text.size, ui.pixels_per_point());
+    let field_id = text_field_id(id);
     let started = ui.ctx().read_response(field_id).is_none();
     if started {
         // The field has its own undo, which must not bring back text from the last time.
         TextEditState::default().store(ui.ctx(), field_id);
     }
-    ui.painter().rect_filled(rect, 0, theme.handle);
     let output = ui.scope(|ui| {
+        ui.set_clip_rect(area);
+        ui.painter().rect_filled(rect, 0, theme.handle);
         // The field covers the user's image, so it keeps its colors in every theme.
         ui.visuals_mut().override_text_color = Some(theme.selection);
         ui.visuals_mut().text_cursor.stroke.color = theme.selection;

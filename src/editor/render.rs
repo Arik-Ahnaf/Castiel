@@ -13,7 +13,7 @@ use eframe::egui::{
     Align, Color32, ColorImage, Context, FontDefinitions, Galley, Image, ImageData, Mesh, Painter,
     Pos2, RawInput, Rect, Shape, Style, TextureId, Vec2, pos2,
 };
-use eframe::emath::Rot2;
+use eframe::emath::{Rot2, TSTransform};
 use eframe::epaint::{Primitive, TextShape, textures::TexturesDelta};
 use egui_system_font_provider::SystemFontProvider;
 use image::RgbImage;
@@ -25,12 +25,17 @@ use super::{Document, Layer, LayerKind, raster};
 /// The largest texture used for export. No graphics card is involved, so this only
 /// limits how much memory the letters can take.
 const MAX_TEXTURE_SIDE: usize = MAX_SIDE;
+/// The largest font used for zooming in, in physical pixels. Larger letters are stretched,
+/// because they take much memory, and egui doesn't draw any above 1024 pixels.
+const MAX_ZOOMED_FONT: f32 = 512.0;
 
 /// Converts between canvas pixels and the screen.
 #[derive(Clone, Copy)]
 pub struct View {
     origin: Pos2,
     pub scale: f32,
+    /// How much larger the canvas is shown than it needs to be visible as a whole.
+    zoom: f32,
 }
 
 impl View {
@@ -38,14 +43,42 @@ impl View {
     const FULL_SIZE: Self = Self {
         origin: Pos2::ZERO,
         scale: 1.0,
+        zoom: 1.0,
     };
 
+    /// Shows the whole canvas in the middle of `region`.
     pub fn fit(canvas: Vec2, region: Rect) -> Self {
-        let scale = (region.size() / canvas).min_elem().max(0.01);
+        Self::zoomed(canvas, region, 1.0, Vec2::splat(0.5))
+    }
+
+    /// Shows the canvas `zoom` times as large as [`Self::fit`]. `center` is the point in the
+    /// middle of `region`, as a fraction of the canvas.
+    pub fn zoomed(canvas: Vec2, region: Rect, zoom: f32, center: Vec2) -> Self {
+        let scale = (region.size() / canvas).min_elem().max(0.01) * zoom;
         Self {
-            origin: region.center() - canvas * scale / 2.0,
+            origin: region.center() - canvas * scale * center,
             scale,
+            zoom,
         }
+    }
+
+    /// The scale to prepare text and vector images at, before they are stretched to `scale`.
+    /// While zooming, it only changes when the size has doubled. Otherwise each frame would
+    /// need new letters, which quickly fill the memory for them.
+    fn detail_scale(self) -> f32 {
+        self.scale / self.zoom * self.zoom.log2().ceil().exp2()
+    }
+
+    /// Like [`Self::detail_scale`], but limits the size of the letters.
+    fn text_scale(self, text_size: f32, pixels_per_point: f32) -> f32 {
+        let largest = MAX_ZOOMED_FONT / (text_size * pixels_per_point);
+        self.detail_scale().min(largest.max(self.scale / self.zoom))
+    }
+
+    /// The size of the font in the field for typing, which can't be stretched.
+    pub fn text_field_size(self, text_size: f32, pixels_per_point: f32) -> f32 {
+        let scale = self.text_scale(text_size, pixels_per_point);
+        text_size * scale.min(self.scale)
     }
 
     pub fn to_screen(self, point: Pos2) -> Pos2 {
@@ -179,7 +212,7 @@ fn paint_image(
     }
     let id = match &image.source {
         ImageSource::Bundled { uri, bytes } => Image::from_bytes(*uri, *bytes)
-            .load_for_size(painter.ctx(), rect.size())
+            .load_for_size(painter.ctx(), bundled_size(painter, layer, view))
             .map_err(|error| ImageError::Failed(error.to_string()))?
             .texture_id()
             .ok_or(ImageError::Loading)?,
@@ -194,10 +227,25 @@ fn paint_image(
     Ok(())
 }
 
+/// The size to draw a bundled vector image at, which has to fit in a texture.
+fn bundled_size(painter: &Painter, layer: &Layer, view: View) -> Vec2 {
+    let size = layer.rect.size() * view.detail_scale();
+    let max_side = painter.ctx().input(|input| input.max_texture_side) as f32;
+    let largest = max_side / painter.pixels_per_point();
+    size * (largest / size.max_elem()).min(1.0)
+}
+
 fn paint_text(painter: &Painter, layer: &Layer, text: &TextLayer, view: View) {
     let rect = view.rect(layer.rect);
     let size = text.size * view.scale;
-    let galley = layout_text(painter, text, size, rect.width());
+    let scale = view.text_scale(text.size, painter.pixels_per_point());
+    let width = layer.rect.width() * scale;
+    let mut galley = layout_text(painter, text, text.size * scale, width);
+    if scale != view.scale {
+        let mut shape = TextShape::new(Pos2::ZERO, galley, Color32::PLACEHOLDER);
+        shape.transform(TSTransform::from_scaling(view.scale / scale));
+        galley = shape.galley;
+    }
     let x = match horizontal_align(text.align) {
         Align::Min => rect.left(),
         Align::Center => rect.center().x,
@@ -219,9 +267,10 @@ fn paint_text(painter: &Painter, layer: &Layer, text: &TextLayer, view: View) {
     let boldness = if text.bold { size * 0.03 } else { 0.0 };
     let outline = text.outline_width * view.scale;
     if outline > 0.0 {
-        const COPIES: usize = 24;
-        for step in 0..COPIES {
-            let angle = step as f32 / COPIES as f32 * std::f32::consts::TAU;
+        // Zooming in would show the steps between them.
+        let copies = 24 * view.zoom.ceil().min(8.0) as usize;
+        for step in 0..copies {
+            let angle = step as f32 / copies as f32 * std::f32::consts::TAU;
             stamp((outline + boldness) * Vec2::angled(angle), text.outline);
         }
     }
