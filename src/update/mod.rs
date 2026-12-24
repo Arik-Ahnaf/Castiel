@@ -34,6 +34,10 @@ pub struct Updater {
     install: Install,
     offer: Option<Offer>,
     installed: Option<Restart>,
+    /// Whether the user asked to look for a new version, and there is no answer yet.
+    checking: bool,
+    /// What to tell the user after that, if there is no new version.
+    answer: Option<Result<String, String>>,
     sender: Sender<Event>,
     receiver: Receiver<Event>,
 }
@@ -56,6 +60,8 @@ enum Step {
 
 enum Event {
     Found(Release, Install),
+    /// The answer after the user asked for a new version.
+    Checked(Result<Option<(Release, Install)>, String>),
     Downloaded(Result<Option<Vec<u8>>, String>),
     Installed(Result<Restart, String>),
 }
@@ -73,6 +79,8 @@ impl Default for Updater {
             install: Install::Manual,
             offer: None,
             installed: None,
+            checking: false,
+            answer: None,
             sender,
             receiver,
         }
@@ -107,8 +115,37 @@ impl Updater {
 
     /// Looks for a new version. Being offline is normal, so failures aren't shown.
     fn check(&self, ctx: &Context) {
-        let (url, current) = (self.url.clone(), self.current.clone());
+        let find = self.find();
         self.run(ctx, move || {
+            let (release, install) = find().ok()??;
+            Some(Event::Found(release, install))
+        });
+    }
+
+    /// Looks for a new version because the user asked for it. That also finds a skipped one,
+    /// and works while auto update is off.
+    pub fn check_now(&mut self, ctx: &Context) {
+        if self.checking || self.is_open() {
+            return;
+        }
+        self.checking = true;
+        let find = self.find();
+        self.run(ctx, move || Some(Event::Checked(find())));
+    }
+
+    pub fn is_checking(&self) -> bool {
+        self.checking
+    }
+
+    /// What to tell the user after [`Self::check_now`], once.
+    pub fn take_answer(&mut self) -> Option<Result<String, String>> {
+        self.answer.take()
+    }
+
+    /// The job that looks for a new version on another thread.
+    fn find(&self) -> impl FnOnce() -> Result<Option<(Release, Install)>, String> + Send + 'static {
+        let (url, current) = (self.url.clone(), self.current.clone());
+        move || {
             install::clean_up();
             let mut install = Install::Manual;
             let detect = || {
@@ -116,8 +153,9 @@ impl Updater {
                 install.clone()
             };
             let release = release::find_newer(&url, &current, detect);
-            Some(Event::Found(release.ok()??, install))
-        });
+            let release = release.map_err(|error| error.to_string())?;
+            Ok(release.map(|release| (release, install)))
+        }
     }
 
     fn run(&self, ctx: &Context, job: impl FnOnce() -> Option<Event> + Send + 'static) {
@@ -196,6 +234,22 @@ impl Updater {
             if self.offer.is_none() && self.auto_update && !skipped {
                 self.install = install;
                 self.offer(release);
+            }
+            return;
+        }
+        if let Event::Checked(result) = event {
+            self.checking = false;
+            match result {
+                Ok(Some((release, install))) if self.offer.is_none() => {
+                    self.install = install;
+                    self.offer(release);
+                }
+                Ok(Some(_)) => {}
+                Ok(None) => self.answer = Some(Ok("Castiel is up to date".to_owned())),
+                Err(error) => {
+                    let text = format!("Couldn't check for updates: {error}");
+                    self.answer = Some(Err(text));
+                }
             }
             return;
         }
@@ -324,6 +378,36 @@ mod tests {
         };
         updater.handle(&ctx, Event::Found(next, Install::Manual), false);
         assert!(updater.is_open());
+    }
+
+    #[test]
+    fn asking_for_updates_always_gives_an_answer() {
+        let json = r#"{"tag_name": "v9.0.0", "html_url": "", "body": "", "assets": []}"#;
+        let api = serve(vec![("/latest", json.into(), json.len())]);
+        let ask = |current: u64, url: String| {
+            let version = Version::new(9, 0, 0);
+            let updater = Updater {
+                current: Version::new(current, 0, 0),
+                url,
+                auto_update: false,
+                skipped: Some(version),
+                ..Updater::default()
+            };
+            let mut harness = harness(updater, false);
+            let ctx = harness.ctx.clone();
+            harness.state_mut().check_now(&ctx);
+            assert!(harness.state().is_checking());
+            wait(&mut harness, |updater| !updater.is_checking());
+            let answer = harness.state_mut().take_answer();
+            (harness.state().is_open(), answer)
+        };
+        // Also when it was skipped, and with auto update turned off.
+        assert_eq!(ask(1, format!("{api}/latest")), (true, None));
+        let up_to_date = Some(Ok("Castiel is up to date".to_owned()));
+        assert_eq!(ask(9, format!("{api}/latest")), (false, up_to_date));
+        // Nothing listens there.
+        let (open, answer) = ask(1, "http://127.0.0.1:1/latest".to_owned());
+        assert!(!open && matches!(answer, Some(Err(_))), "{answer:?}");
     }
 
     /// Finds, downloads, verifies and installs an update from a local server.

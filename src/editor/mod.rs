@@ -13,8 +13,8 @@ mod tools;
 use std::sync::Arc;
 
 use eframe::egui::{
-    Align2, CursorIcon, Event, FontId, Id, Key, Modifiers, Pos2, Rect, Role, Sense, Ui, Vec2,
-    WidgetInfo, pos2, vec2,
+    Align2, Context, CursorIcon, Event, FontId, Id, Key, Modifiers, Popup, Pos2, Rect, Role, Sense,
+    Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
 use crate::components::{Button, context_menu, menu_divider, menu_item, text_size};
@@ -24,6 +24,7 @@ use crate::theme::Theme;
 
 use history::{History, Version};
 
+use document::ImageSource;
 pub use document::{CanvasAlign, Document, Layer, LayerAction, LayerId, LayerKind, TextAlign};
 pub use picture::{Picture, PictureError, check_size};
 pub use render::Snapshot;
@@ -67,6 +68,37 @@ pub struct Editor {
     editing: Option<LayerId>,
     drag: Option<canvas::Drag>,
     history: History,
+    copied: Option<CopiedLayer>,
+}
+
+/// A layer that was cut or copied. The system's clipboard gets its text or image, so that it
+/// can be pasted in other apps. Pasting that here brings back the whole layer, unless
+/// something else was copied since.
+struct CopiedLayer {
+    layer: Layer,
+    /// The size of the canvas it was on.
+    canvas: Vec2,
+}
+
+impl CopiedLayer {
+    fn picture(&self) -> Option<&Arc<Picture>> {
+        match &self.layer.kind {
+            LayerKind::Image(image) => match &image.source {
+                ImageSource::Picture(picture) => Some(picture),
+                ImageSource::Bundled { .. } => None,
+            },
+            LayerKind::Text(_) => None,
+        }
+    }
+
+    /// The text on the clipboard. The sample image and empty texts use their name.
+    fn text(&self) -> Option<&str> {
+        match &self.layer.kind {
+            LayerKind::Text(text) if !text.text.trim().is_empty() => Some(&text.text),
+            _ if self.picture().is_some() => None,
+            _ => Some(&self.layer.name),
+        }
+    }
 }
 
 impl Editor {
@@ -90,6 +122,78 @@ impl Editor {
         self.tool = Tool::Select;
         self.drag = None;
         self.select(Some(id));
+    }
+
+    /// Starts over without an image. Can be undone.
+    pub fn clear(&mut self) {
+        self.document = None;
+        self.tool = Tool::Select;
+        self.drag = None;
+        self.select(None);
+    }
+
+    /// Copies the selected layer. Returns whether there is one.
+    pub fn copy(&mut self, ctx: &Context) -> bool {
+        let Some(document) = &self.document else {
+            return false;
+        };
+        let Some(layer) = self.selected.and_then(|id| document.layer(id)) else {
+            return false;
+        };
+        let copied = CopiedLayer {
+            layer: layer.clone(),
+            canvas: document.size,
+        };
+        if let Some(picture) = copied.picture() {
+            ctx.copy_image(picture.image().clone());
+        } else if let Some(text) = copied.text() {
+            ctx.copy_text(text.to_owned());
+        }
+        self.copied = Some(copied);
+        true
+    }
+
+    pub fn cut(&mut self, ctx: &Context) {
+        if self.copy(ctx) {
+            self.delete();
+        }
+    }
+
+    /// Deletes the selected layer.
+    pub fn delete(&mut self) {
+        if let Some(id) = self.selected {
+            self.apply(id, LayerAction::Delete);
+        }
+    }
+
+    /// The text that stands for the copied layer on the clipboard.
+    pub fn copied_text(&self) -> Option<&str> {
+        self.copied.as_ref()?.text()
+    }
+
+    /// Adds the layer that was copied last, and selects it.
+    pub fn paste_layer(&mut self) {
+        let Some(copied) = &self.copied else {
+            return;
+        };
+        let document = self
+            .document
+            .get_or_insert_with(|| Document::new(copied.canvas));
+        let id = document.paste(&copied.layer);
+        self.tool = Tool::Select;
+        self.drag = None;
+        self.select(Some(id));
+    }
+
+    /// Adds an image from the clipboard, or the copied layer that it came from.
+    pub fn paste_image(&mut self, picture: Picture) {
+        let copied = self.copied.as_ref().and_then(CopiedLayer::picture);
+        // Without a canvas, the image sets its size.
+        if self.document.is_some() && copied.is_some_and(|it| it.looks_like(&picture)) {
+            self.paste_layer();
+        } else {
+            self.add_image(picture);
+        }
     }
 
     /// Lets go of the layer that is being dragged.
@@ -249,8 +353,18 @@ impl Editor {
     }
 
     fn handle_keys(&mut self, ui: &Ui) {
-        if ui.ctx().egui_wants_keyboard_input() {
+        // An open menu is used with the arrow keys.
+        if ui.ctx().egui_wants_keyboard_input() || Popup::is_any_open(ui.ctx()) {
             return;
+        }
+        let (cut, copy) = ui.input(|input| {
+            let has = |event| input.events.contains(&event);
+            (has(Event::Cut), has(Event::Copy))
+        });
+        if cut && !ui.input(|input| input.pointer.any_down()) {
+            self.cut(ui.ctx());
+        } else if copy {
+            self.copy(ui.ctx());
         }
         let (keys, pointer_down) = ui.input(|input| {
             let keys = input.events.iter().filter_map(|event| match event {
@@ -275,11 +389,7 @@ impl Editor {
         let command_shift = modifiers.matches_exact(Modifiers::COMMAND | Modifiers::SHIFT);
         match key {
             Key::Escape if self.tool == Tool::Text => self.tool = Tool::Select,
-            Key::Delete => {
-                if let Some(id) = self.selected {
-                    self.apply(id, LayerAction::Delete);
-                }
-            }
+            Key::Delete => self.delete(),
             // The pointer may be in the middle of a change, which has to end first.
             Key::Z if command && !pointer_down => self.undo(),
             Key::Z if command_shift && !pointer_down => self.redo(),

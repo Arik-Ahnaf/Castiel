@@ -294,6 +294,29 @@ impl Document {
         )
     }
 
+    /// Adds a copy of a layer in front, which may come from another document.
+    pub fn paste(&mut self, layer: &Layer) -> LayerId {
+        let mut copy = layer.clone();
+        copy.id = self.next_id;
+        self.next_id += 1;
+        copy.visible = true;
+        copy.locked = false;
+        if self.layers.iter().any(|layer| layer.name == copy.name) {
+            copy.name = format!("{} copy", copy.name);
+        }
+        let canvas = Rect::from_min_size(Pos2::ZERO, self.size);
+        if !canvas.contains(copy.rect.center()) {
+            copy.rect.set_center(canvas.center());
+        }
+        // Don't cover the original, or what was pasted before.
+        while self.layers.iter().any(|layer| layer.rect == copy.rect) {
+            copy.rect = copy.rect.translate(Vec2::splat(10.0));
+        }
+        let id = copy.id;
+        self.layers.push(copy);
+        id
+    }
+
     /// Makes every text box as high as `height` says its text needs at the box's width.
     pub fn fit_text_boxes(&mut self, height: impl Fn(&TextLayer, f32) -> f32) {
         for layer in &mut self.layers {
@@ -397,6 +420,25 @@ mod tests {
         assert_eq!(copy, Some(document.layers()[1].id));
         assert_eq!(document.apply(image, LayerAction::Delete), None);
         assert_eq!(names(&document)[0], "Image copy");
+    }
+
+    #[test]
+    fn pasted_layers_never_cover_each_other() {
+        let mut document = Document::demo();
+        let text = document.layers()[2].clone();
+        let (first, second) = (document.paste(&text), document.paste(&text));
+        let rect = |id| document.layer(id).unwrap().rect;
+        assert_eq!(rect(first), text.rect.translate(Vec2::splat(10.0)));
+        assert_eq!(rect(second), text.rect.translate(Vec2::splat(20.0)));
+
+        // On a canvas without it, it keeps its place, or moves to the center if that is outside.
+        let mut large = Document::new(Vec2::splat(500.0));
+        let id = large.paste(&text);
+        assert_eq!(large.layer(id).unwrap(), &Layer { id, ..text.clone() });
+        let mut small = Document::new(Vec2::splat(100.0));
+        let id = small.paste(&text);
+        let rect = small.layer(id).unwrap().rect;
+        assert_eq!(rect.center(), pos2(50.0, 50.0));
     }
 
     #[test]
