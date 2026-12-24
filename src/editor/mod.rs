@@ -9,6 +9,7 @@ mod raster;
 mod render;
 mod toolbar;
 mod tools;
+mod zoom;
 
 use std::sync::Arc;
 
@@ -23,6 +24,7 @@ use crate::icons::Icon;
 use crate::theme::Theme;
 
 use history::{History, Version};
+use zoom::Zoom;
 
 use document::ImageSource;
 pub use document::{CanvasAlign, Document, Layer, LayerAction, LayerId, LayerKind, TextAlign};
@@ -67,6 +69,7 @@ pub struct Editor {
     /// The text layer being typed in.
     editing: Option<LayerId>,
     drag: Option<canvas::Drag>,
+    zoom: Zoom,
     history: History,
     copied: Option<CopiedLayer>,
 }
@@ -219,6 +222,7 @@ impl Editor {
         if self.document.is_some() {
             canvas::show(self, ui, area, caption_font);
         } else {
+            self.zoom = Zoom::default();
             // The panels, shown later, keep their clicks.
             let canvas = ui
                 .interact(area, Id::unique("canvas"), Sense::click())

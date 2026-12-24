@@ -10,8 +10,9 @@ use castiel::settings_file::SettingsFile;
 use castiel::theme::ThemeChoice;
 use eframe::egui::viewport::ResizeDirection;
 use eframe::egui::{
-    Color32, ColorImage, CursorIcon, Event, Key, Modifiers, PointerButton, Pos2, Rect, UiBuilder,
-    Vec2, ViewportCommand, ViewportId, WindowLevel, pos2,
+    Color32, ColorImage, CursorIcon, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit,
+    PointerButton, Pos2, Rect, TouchPhase, UiBuilder, Vec2, ViewportCommand, ViewportId,
+    WindowLevel, pos2,
 };
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -1666,5 +1667,152 @@ fn every_font_in_the_menu_changes_the_text() {
     }
     for (index, image) in images.iter().enumerate() {
         assert!(!images[..index].contains(image), "font {index}");
+    }
+}
+
+/// Turns the mouse wheel by some notches. Up is positive.
+fn scroll(harness: &mut AppHarness, pointer: Pos2, notches: f32) {
+    harness.hover_at(pointer);
+    harness.step();
+    harness.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Line,
+        delta: Vec2::new(0.0, notches),
+        phase: TouchPhase::Move,
+        source: MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run_steps(60);
+}
+
+/// Where the canvas is shown, from its white background.
+fn shown_canvas(harness: &AppHarness) -> Rect {
+    let shapes = harness.output().shapes.iter();
+    let mut rects = shapes.filter_map(|clipped| match &clipped.shape {
+        eframe::egui::Shape::Rect(rect) if rect.fill == Color32::WHITE => Some(rect.rect),
+        _ => None,
+    });
+    rects
+        .find(|rect| (rect.aspect_ratio() - 0.9).abs() < 0.001)
+        .unwrap()
+}
+
+#[test]
+fn scrolling_zooms_the_view_at_the_pointer() {
+    let mut harness = app(true);
+    let before = document(&harness);
+    let fit = shown_canvas(&harness);
+    assert_eq!(fit.min, pos2(70.0, 110.0));
+
+    // The point below the pointer stays where it is.
+    let pointer = pos2(120.0, 180.0);
+    scroll(&mut harness, pointer, 5.0);
+    let zoomed = shown_canvas(&harness);
+    let zoom = zoomed.width() / fit.width();
+    assert!((zoom - std::f32::consts::E).abs() < 0.05, "{zoom}");
+    let expected = pointer + (fit.min - pointer) * zoom;
+    assert!(zoomed.min.distance(expected) < 1.0, "{zoomed:?}");
+
+    // The pointer moves layers by what it covers on the canvas.
+    let to = pos2(120.0, 210.0);
+    harness.state_mut().editor.selected = None;
+    drag(&mut harness, pos2(120.0, 180.0), to);
+    let layer = harness.state().editor.selected.unwrap();
+    let find = |document: &Document| document.layer(layer).unwrap().rect.min;
+    let moved = find(&document(&harness)) - find(&before);
+    assert!(
+        (moved - Vec2::new(0.0, 30.0 / zoom)).length() < 0.5,
+        "{moved:?}"
+    );
+    undo(&mut harness);
+    assert_eq!(document(&harness), before);
+
+    // Neither end can be passed, and all the way out is the whole canvas again.
+    scroll(&mut harness, pointer, 50.0);
+    let largest = shown_canvas(&harness).width() / fit.width();
+    assert!((largest - 8.0).abs() < 0.01, "{largest}");
+    scroll(&mut harness, pointer, -50.0);
+    assert_eq!(shown_canvas(&harness), fit);
+
+    // Zooming is nothing to undo.
+    assert_eq!(document(&harness), before);
+    assert!(!harness.state().editor.can_undo());
+}
+
+#[test]
+fn the_middle_mouse_button_moves_the_zoomed_view() {
+    let mut harness = app(true);
+    let before = document(&harness);
+    let fit = shown_canvas(&harness);
+    let middle_drag = |harness: &mut AppHarness, from: Pos2, to: Pos2| {
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Middle,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        harness.hover_at(from);
+        harness.step();
+        harness.event(button(from, true));
+        harness.step();
+        harness.hover_at(from.lerp(to, 0.5));
+        harness.step();
+        harness.hover_at(to);
+        harness.step();
+        harness.event(button(to, false));
+        harness.run_steps(4);
+    };
+    // The whole canvas has nowhere to go.
+    middle_drag(&mut harness, pos2(200.0, 250.0), pos2(180.0, 220.0));
+    assert_eq!(shown_canvas(&harness), fit);
+
+    scroll(&mut harness, fit.center(), 5.0);
+    let zoomed = shown_canvas(&harness);
+    middle_drag(&mut harness, pos2(200.0, 250.0), pos2(180.0, 220.0));
+    let moved = shown_canvas(&harness).min - zoomed.min;
+    assert!(
+        (moved - Vec2::new(-20.0, -30.0)).length() < 0.5,
+        "{moved:?}"
+    );
+    assert_eq!(document(&harness), before);
+}
+
+#[test]
+fn scrolling_over_the_panels_does_not_zoom_but_over_typed_text_does() {
+    let mut harness = app(true);
+    let fit = shown_canvas(&harness);
+    let panel = harness.get_by_label("Hide Text 1").rect().center();
+    scroll(&mut harness, panel, 5.0);
+    assert_eq!(shown_canvas(&harness), fit);
+
+    let text = pos2(205.0, 250.0);
+    harness.key_press(Key::T);
+    harness.run_steps(2);
+    click(&mut harness, text);
+    assert!(harness.ctx.text_edit_focused());
+    scroll(&mut harness, text, 5.0);
+    assert!(shown_canvas(&harness).width() > 2.0 * fit.width());
+    assert!(harness.ctx.text_edit_focused());
+}
+
+#[test]
+fn another_canvas_is_shown_as_a_whole() {
+    let mut harness = app(true);
+    let fit = shown_canvas(&harness);
+    scroll(&mut harness, fit.center(), 5.0);
+    pick_from_menu(&mut harness, "File menu", "New");
+    undo(&mut harness);
+    assert_eq!(shown_canvas(&harness), fit);
+}
+
+/// Writes zoomed screens to `target/screens`, to check that text and images stay sharp.
+#[test]
+#[ignore = "needs a graphics driver"]
+fn render_zoomed_screens() {
+    std::fs::create_dir_all("target/screens").unwrap();
+    let mut harness = app(true);
+    for (notches, name) in [(3.0, "zoomed"), (50.0, "zoomed-most")] {
+        scroll(&mut harness, pos2(205.0, 377.0), notches);
+        let image = harness.render().unwrap();
+        image.save(format!("target/screens/{name}.png")).unwrap();
     }
 }
