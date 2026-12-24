@@ -2,7 +2,7 @@
 
 use castiel::App;
 use castiel::background::Background;
-use castiel::editor::{Editor, EditorAction, LayerKind, Snapshot, TextAlign, Tool};
+use castiel::editor::{Document, Editor, EditorAction, LayerKind, Snapshot, TextAlign, Tool};
 use castiel::fonts::FontChoice;
 use castiel::settings::{Settings, SettingsWindow};
 use castiel::settings_file::SettingsFile;
@@ -142,9 +142,9 @@ fn the_select_tool_replaces_the_resize_tool() {
         document.layers()[2].rect
     };
     let before = rect(&harness);
-    harness.get_by_label("Resize").click();
+    harness.get_by_label("Resize (R)").click();
     harness.run();
-    harness.get_by_label("Select and move").click();
+    harness.get_by_label("Select and move (V)").click();
     harness.run();
     assert_eq!(harness.state().editor.tool, Tool::Select);
     drag(&mut harness, pos2(205.0, 377.0), pos2(205.0, 337.0));
@@ -259,6 +259,166 @@ fn dragging_moves_a_layer_unless_it_is_locked() {
     harness.run();
     drag(&mut harness, pos2(205.0, 337.0), pos2(205.0, 377.0));
     assert_eq!(top(&harness), 208.0);
+}
+
+fn undo(harness: &mut AppHarness) {
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.run_steps(4);
+}
+
+fn redo(harness: &mut AppHarness) {
+    harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    harness.run_steps(4);
+}
+
+fn document(harness: &AppHarness) -> Document {
+    harness.state().editor.document.clone().unwrap()
+}
+
+#[test]
+fn undo_and_redo_restore_the_exact_document() {
+    let mut harness = app(true);
+    let mut versions = vec![document(&harness)];
+
+    // A whole drag, holding an arrow key, and each click are one step each.
+    drag(&mut harness, pos2(205.0, 377.0), pos2(205.0, 337.0));
+    versions.push(document(&harness));
+    for repeat in [false, true, true] {
+        harness.event(Event::Key {
+            key: Key::ArrowRight,
+            physical_key: None,
+            pressed: true,
+            repeat,
+            modifiers: Modifiers::NONE,
+        });
+        harness.step();
+    }
+    harness.key_up(Key::ArrowRight);
+    harness.run();
+    assert_eq!(top_layer_position(&harness), pos2(19.0, 208.0));
+    versions.push(document(&harness));
+    harness.get_by_label("Bold").click();
+    harness.run();
+    versions.push(document(&harness));
+    harness.get_by_label("Hide Text 1").click();
+    harness.run();
+    versions.push(document(&harness));
+    harness.key_press(Key::Delete);
+    harness.run();
+    versions.push(document(&harness));
+    assert_eq!(selected_name(&harness), None);
+
+    for version in versions.iter().rev().skip(1) {
+        undo(&mut harness);
+        assert_eq!(document(&harness), *version);
+        assert_eq!(selected_name(&harness).as_deref(), Some("Text 2"));
+    }
+    undo(&mut harness);
+    assert_eq!(document(&harness), versions[0]);
+
+    for version in &versions[1..] {
+        redo(&mut harness);
+        assert_eq!(document(&harness), *version);
+    }
+    redo(&mut harness);
+    assert_eq!(document(&harness), versions[5]);
+
+    // Ctrl+Y also redoes.
+    undo(&mut harness);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Y);
+    harness.run();
+    assert_eq!(document(&harness), versions[5]);
+}
+
+#[test]
+fn typing_is_one_step_and_the_text_field_has_its_own_undo() {
+    let mut harness = app(true);
+    let before = document(&harness);
+    harness.key_press(Key::T);
+    harness.run();
+    click(&mut harness, pos2(205.0, 260.0));
+    harness.event(Event::Text("!".to_owned()));
+    harness.run_steps(4);
+    // While typing, this does not take the layer away.
+    undo(&mut harness);
+    assert_eq!(layer_count(&harness), 4);
+    harness.event(Event::Text("?".to_owned()));
+    harness.run_steps(4);
+    harness.key_press(Key::Escape);
+    harness.run_steps(4);
+    let typed = document(&harness);
+
+    undo(&mut harness);
+    assert_eq!(document(&harness), before);
+    redo(&mut harness);
+    assert_eq!(document(&harness), typed);
+}
+
+#[test]
+fn resizing_the_window_is_no_step() {
+    let mut harness = app(true);
+    set_text(&mut harness, "One\nTwo");
+    harness.set_size(Vec2::new(1100.0, 750.0));
+    harness.run();
+    harness.set_size(Vec2::new(830.0, 610.0));
+    harness.run();
+    undo(&mut harness);
+    let document = document(&harness);
+    let LayerKind::Text(text) = &document.layers()[2].kind else {
+        panic!("the demo's top layer is text");
+    };
+    assert_eq!(text.text, "On the first try");
+    // Fitting the text again after undo keeps what can be redone.
+    redo(&mut harness);
+    assert!(top_layer_rect(&harness).height() > 50.0);
+}
+
+#[test]
+fn undo_waits_until_a_drag_ends() {
+    let mut harness = app(true);
+    let before = document(&harness);
+    harness.hover_at(pos2(205.0, 377.0));
+    harness.step();
+    harness.drag_at(pos2(205.0, 377.0));
+    harness.step();
+    harness.hover_at(pos2(205.0, 337.0));
+    harness.step();
+    let moved = top_layer_position(&harness);
+    assert_ne!(moved, before.layers()[2].rect.min);
+    undo(&mut harness);
+    assert_eq!(top_layer_position(&harness), moved);
+    harness.drop_at(pos2(205.0, 337.0));
+    harness.run();
+    undo(&mut harness);
+    assert_eq!(document(&harness), before);
+}
+
+#[test]
+fn letters_pick_the_tools_except_while_typing() {
+    let mut harness = app(true);
+    for (key, tool) in [
+        (Key::R, Tool::Resize),
+        (Key::V, Tool::Select),
+        (Key::T, Tool::Text),
+        (Key::R, Tool::Resize),
+        (Key::T, Tool::Text),
+    ] {
+        harness.key_press(key);
+        harness.run();
+        assert_eq!(harness.state().editor.tool, tool);
+    }
+    click(&mut harness, pos2(205.0, 260.0));
+    harness.key_press(Key::R);
+    harness.run_steps(4);
+    assert_eq!(harness.state().editor.tool, Tool::Select);
+
+    // Pasting with Ctrl+V picks no tool.
+    harness.key_press(Key::Escape);
+    harness.run_steps(4);
+    harness.key_press(Key::R);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::V);
+    harness.run();
+    assert_eq!(harness.state().editor.tool, Tool::Resize);
 }
 
 /// Where the top layer is on the canvas. The demo starts with it selected.
@@ -837,6 +997,19 @@ fn deleting_the_last_layer_starts_over() {
     paste_image(&mut harness, [30, 60], Color32::RED);
     let document = harness.state().editor.document.as_ref().unwrap();
     assert_eq!(document.size, Vec2::new(30.0, 60.0));
+
+    // Undo goes back through the empty canvas to the first image, and before it.
+    let mut sizes = Vec::new();
+    while harness.state().editor.can_undo() {
+        undo(&mut harness);
+        let document = harness.state().editor.document.as_ref();
+        sizes.push(document.map(|document| document.size));
+    }
+    assert_eq!(sizes, [None, Some(Vec2::new(800.0, 400.0)), None]);
+    assert_eq!(selected_name(&harness), None);
+    redo(&mut harness);
+    assert_eq!(selected_name(&harness).as_deref(), Some("Image"));
+    assert!(harness.state().editor.can_redo());
 }
 
 #[test]

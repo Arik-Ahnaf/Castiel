@@ -55,10 +55,10 @@ Castiel is an open-source (MIT) desktop meme maker. Users paste, drop, or browse
 - The main window is resizable, at least 500x500, with panels docked to the edges.
 - The first image sets the canvas size; later images become new layers.
 - Layers can be selected, moved, rotated, reordered, hidden, locked, duplicated, and deleted.
-- The select tool selects and moves elements. The arrows tool resizes the selected element. The text tool (`T`) adds a text box where the canvas is clicked.
+- The select tool (`V`) selects and moves elements. The arrows tool (`R`) resizes the selected element. The text tool (`T`) adds a text box where the canvas is clicked.
 - The top toolbar changes with the selected layer type (text or image).
 - Crop uses drag handles; Enter applies, Esc cancels.
-- Undo is Ctrl+Z, redo is Ctrl+Shift+Z.
+- Undo is Ctrl+Z, redo is Ctrl+Shift+Z or Ctrl+Y.
 - Lovelo is the default font for UI and captions. System fonts are also listed, and one is used when a glyph is missing.
 - GIFs import as their first frame, but the data model must allow frames later.
 - winit 0.30 has no file drop on native Wayland, and egui-winit 0.38.1 still depends on winit 0.30. Show a file picker there and do not fork winit. Recheck when upgrading egui: `cargo tree -i winit`.

@@ -135,3 +135,9 @@
 - **Files:** Cargo.toml, Cargo.lock, packaging/linux/PKGBUILD, PACKAGING.md
 - **Verified:** On Windows, all tests (also the ignored ones), clippy, and fmt pass. With 0.1.0, moving, resizing, and hiding the window, copy, paste, export, and saving settings were tried, and the installer installed, updated a running copy, kept the settings, and uninstalled. The 1.0.0 installer was built with Lovelo, but not installed.
 - **Limitations:** Clicking the tray icon and its menu, pressing the shortcut, dropping files, and downloading an update were not tried. The installer is unsigned. The Linux packages were not rebuilt.
+
+## 2026-12-24 09:11 +06 — Undo, redo, and tool shortcuts
+- **What:** Every change to the layers can be undone with Ctrl+Z and redone with Ctrl+Shift+Z or Ctrl+Y, up to 100 steps. The editor compares the document with the last recorded version after each frame, so new features need no code for undo. A drag, a held arrow key, and typing are one step each. `V` picks the select tool and `R` the resize tool, beside `T` for text; the tooltips show the keys.
+- **Files:** src/editor/history.rs, src/editor/mod.rs, src/editor/canvas.rs, src/editor/tools.rs, tests/screens.rs, AGENTS.md
+- **Verified:** `cargo test`, clippy, and fmt pass on Linux. Not tried on a desktop or on Windows.
+- **Limitations:** There are no buttons or menu entries for undo and redo yet. Deleted images stay in memory while a step can bring them back.
