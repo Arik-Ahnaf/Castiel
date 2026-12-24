@@ -159,3 +159,9 @@
 - **Files:** Cargo.toml, Cargo.lock, packaging/linux/PKGBUILD
 - **Verified:** `cargo test`, clippy, and fmt pass on Linux; tests and clippy pass in the workflow on Windows Server 2025, which also installed, updated, and uninstalled the installer. All three files, downloaded again from the draft, match the public key in the app.
 - **Limitations:** None of the 1.1.0 files was opened on a real desktop, and an update from 1.0.0 was not tried.
+
+## 2026-12-24 23:30 +06 — Canvas size dialog
+- **What:** Added "Canvas size" to the Edit menu, with the dialog from the design. The link button keeps the proportions while a side is typed, and is on each time the dialog opens. The layers are not scaled: they stay at the same place from the center, so the canvas is cut off or extended equally on opposite sides.
+- **Files:** src/canvas_size.rs, src/app.rs, src/menubar.rs, src/editor/document.rs, assets/icons/, tests/screens.rs
+- **Verified:** `cargo test` (also the ignored screen tests), clippy, and fmt pass on Linux. The menu and both states of the link button were compared with the design's values in rendered screens. Not tried on a desktop, and the Windows build was not checked.
+- **Limitations:** The design doesn't say what happens to the layers, or where the canvas grows.

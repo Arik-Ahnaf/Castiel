@@ -21,6 +21,7 @@ pub enum MenuAction {
     OpenImage,
     Export,
     Exit,
+    CanvasSize,
     Undo,
     Redo,
     Cut,
@@ -163,6 +164,9 @@ fn file_menu(ui: &mut Ui, available: Available, action: &mut Option<MenuAction>)
 fn edit_menu(ui: &mut Ui, available: Available, action: &mut Option<MenuAction>) {
     use MenuAction::*;
     let selected = available.has_selection;
+    let canvas_size = (Icon::Expand, "Canvas size", "");
+    entry(ui, canvas_size, available.has_image, CanvasSize, action);
+    menu_divider(ui);
     let undo = (Icon::RotateLeft, "Undo", "Ctrl + Z");
     entry(ui, undo, available.can_undo, Undo, action);
     let redo = (Icon::RotateRight, "Redo", "Ctrl + Y");

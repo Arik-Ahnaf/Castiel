@@ -3,6 +3,7 @@
 pub mod about;
 pub mod app;
 pub mod background;
+pub mod canvas_size;
 pub mod components;
 pub mod editor;
 pub mod export;

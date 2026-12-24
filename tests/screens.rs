@@ -1157,6 +1157,76 @@ fn the_edit_menu_changes_the_layers() {
     assert_eq!(layer_count(&harness), 2);
 }
 
+fn type_text(harness: &mut AppHarness, text: &str) {
+    harness.event(Event::Text(text.to_owned()));
+    harness.run_steps(4);
+}
+
+#[test]
+fn the_canvas_size_can_be_changed_and_undone() {
+    let mut harness = app(true);
+    let before = document(&harness);
+    pick_from_menu(&mut harness, "Edit menu", "Canvas size");
+    // The width has the focus and is selected, so typing replaces it. The height follows.
+    type_text(&mut harness, "540");
+    harness.key_press(Key::Enter);
+    harness.run_steps(4);
+    assert!(harness.query_by_label("Set").is_none());
+    let after = document(&harness);
+    assert_eq!(after.size, Vec2::new(540.0, 600.0));
+    let moved = after.layers()[0].rect.min - before.layers()[0].rect.min;
+    assert_eq!(moved, Vec2::new(135.0, 150.0));
+
+    undo(&mut harness);
+    assert_eq!(document(&harness), before);
+    redo(&mut harness);
+    assert_eq!(document(&harness), after);
+}
+
+#[test]
+fn unlinked_sides_change_on_their_own() {
+    let mut harness = app(true);
+    pick_from_menu(&mut harness, "Edit menu", "Canvas size");
+    harness.get_by_label("Keep proportions").click();
+    harness.run_steps(4);
+    harness.get_by_label("Height").focus();
+    harness.run_steps(4);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.run_steps(4);
+    type_text(&mut harness, "400");
+    harness.get_by_label("Set").click();
+    harness.run_steps(4);
+    assert_eq!(document(&harness).size, Vec2::new(270.0, 400.0));
+}
+
+#[test]
+fn the_canvas_size_dialog_can_be_left_and_keeps_its_keys() {
+    let mut harness = app(false);
+    // Without an image there is no canvas, so this does nothing.
+    pick_from_menu(&mut harness, "Edit menu", "Canvas size");
+    assert!(harness.query_by_label("Set").is_none());
+
+    let mut harness = app(true);
+    let before = document(&harness);
+    pick_from_menu(&mut harness, "Edit menu", "Canvas size");
+    type_text(&mut harness, "0");
+    // Zero can't be set, and Delete doesn't reach the selected layer.
+    harness.key_press(Key::Enter);
+    harness.key_press(Key::Delete);
+    harness.run_steps(4);
+    assert!(harness.query_by_label("Set").is_some());
+    harness.key_press(Key::Escape);
+    harness.run_steps(4);
+    assert!(harness.query_by_label("Set").is_none());
+
+    pick_from_menu(&mut harness, "Edit menu", "Canvas size");
+    type_text(&mut harness, "50");
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(4);
+    assert!(harness.query_by_label("Set").is_none());
+    assert_eq!(document(&harness), before);
+}
+
 #[test]
 fn new_starts_over_and_can_be_undone() {
     let mut harness = app(true);
@@ -1398,7 +1468,7 @@ fn render_screens() {
 
     for (menu, first, name) in [
         ("File menu", "New", "menu-file"),
-        ("Edit menu", "Cut", "menu-edit"),
+        ("Edit menu", "Canvas size", "menu-edit"),
         ("Help menu", "Keyboard shortcuts", "menu-help"),
     ] {
         let mut harness = app(true);
@@ -1408,6 +1478,17 @@ fn render_screens() {
         harness.run();
         save(&mut harness, name);
     }
+
+    let mut harness = app(true);
+    pick_from_menu(&mut harness, "Edit menu", "Canvas size");
+    harness.remove_cursor();
+    harness.run_steps(4);
+    save(&mut harness, "canvas-size");
+    harness.get_by_label("Keep proportions").click();
+    harness.run_steps(4);
+    harness.remove_cursor();
+    harness.run_steps(4);
+    save(&mut harness, "canvas-size-unlinked");
 
     let mut harness = app(true);
     save(&mut harness, "editor-text");
