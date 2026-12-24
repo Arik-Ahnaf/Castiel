@@ -31,6 +31,13 @@ impl std::fmt::Debug for Picture {
     }
 }
 
+/// Two pictures are only equal if they are the same one, which avoids comparing pixels.
+impl PartialEq for Picture {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
 impl Picture {
     /// Takes a while for large images, so call it on another thread.
     pub fn new(image: Arc<ColorImage>) -> Result<Self, PictureError> {

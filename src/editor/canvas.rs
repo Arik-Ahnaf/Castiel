@@ -1,5 +1,6 @@
 //! The meme preview: showing the layers, and moving them with the pointer.
 
+use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{
     Align, Color32, CursorIcon, Frame, Id, Key, PointerButton, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind, TextEdit, Ui, Vec2, vec2,
@@ -59,7 +60,12 @@ pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect, caption_font: FontChoi
     let Some(document) = &mut editor.document else {
         return;
     };
+    // The heights also depend on the size of the window, which is nothing to undo.
+    let unchanged = editor.history.is_current(Some(document));
     document.fit_text_boxes(|text, width| text_box_height(ui.painter(), text, width, view));
+    if unchanged {
+        editor.history.absorb(Some(document));
+    }
     ui.painter().rect_filled(canvas, 4, Color32::WHITE);
     let painter = ui.painter().with_clip_rect(canvas.intersect(area));
     for layer in document.layers() {
@@ -293,6 +299,10 @@ fn edit_text(editor: &mut Editor, ui: &mut Ui, id: LayerId, view: View) {
     let size = text.size * view.scale;
     let field_id = Id::unique(("edit-text", id));
     let started = ui.ctx().read_response(field_id).is_none();
+    if started {
+        // The field has its own undo, which must not bring back text from the last time.
+        TextEditState::default().store(ui.ctx(), field_id);
+    }
     ui.painter().rect_filled(rect, 0, theme.handle);
     let output = ui.scope(|ui| {
         // The field covers the user's image, so it keeps its colors in every theme.

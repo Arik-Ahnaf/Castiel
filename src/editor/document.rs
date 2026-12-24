@@ -9,7 +9,7 @@ use crate::fonts::FontChoice;
 
 pub type LayerId = u64;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Document {
     pub size: Vec2,
     /// From back to front.
@@ -17,7 +17,7 @@ pub struct Document {
     next_id: LayerId,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Layer {
     pub id: LayerId,
     pub name: String,
@@ -32,13 +32,13 @@ pub struct Layer {
     pub kind: LayerKind,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum LayerKind {
     Text(TextLayer),
     Image(ImageLayer),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TextLayer {
     pub text: String,
     pub font: FontChoice,
@@ -51,14 +51,14 @@ pub struct TextLayer {
     pub outline_width: f32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ImageLayer {
     pub source: ImageSource,
     pub flip_horizontal: bool,
     pub flip_vertical: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ImageSource {
     /// A drawing that comes with the app.
     Bundled {

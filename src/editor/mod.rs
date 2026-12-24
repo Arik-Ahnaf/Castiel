@@ -2,6 +2,7 @@
 
 mod canvas;
 mod document;
+mod history;
 mod layers;
 mod picture;
 mod raster;
@@ -12,7 +13,7 @@ mod tools;
 use std::sync::Arc;
 
 use eframe::egui::{
-    Align2, CursorIcon, Event, FontId, Id, InputState, Key, Pos2, Rect, Role, Sense, Ui, Vec2,
+    Align2, CursorIcon, Event, FontId, Id, Key, Modifiers, Pos2, Rect, Role, Sense, Ui, Vec2,
     WidgetInfo, pos2, vec2,
 };
 
@@ -20,6 +21,8 @@ use crate::components::{Button, context_menu, menu_divider, menu_item, text_size
 use crate::fonts::FontChoice;
 use crate::icons::Icon;
 use crate::theme::Theme;
+
+use history::{History, Version};
 
 pub use document::{CanvasAlign, Document, Layer, LayerAction, LayerId, LayerKind, TextAlign};
 pub use picture::{Picture, PictureError, check_size};
@@ -63,13 +66,16 @@ pub struct Editor {
     /// The text layer being typed in.
     editing: Option<LayerId>,
     drag: Option<canvas::Drag>,
+    history: History,
 }
 
 impl Editor {
     pub fn demo() -> Self {
         let document = Document::demo();
+        let selected = document.layers().last().map(|layer| layer.id);
         Self {
-            selected: document.layers().last().map(|layer| layer.id),
+            history: History::new(Some(document.clone()), selected),
+            selected,
             document: Some(document),
             ..Default::default()
         }
@@ -150,7 +156,55 @@ impl Editor {
         } else if export.clicked() {
             action = Some(EditorAction::Output(OutputAction::Export));
         }
+
+        if !is_changing(ui) {
+            self.record();
+        }
         action
+    }
+
+    /// Makes everything that changed since the last time one step for undo.
+    fn record(&mut self) {
+        self.history.record(self.document.as_ref(), self.selected);
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.history.can_undo() || !self.history.is_current(self.document.as_ref())
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.history.can_redo() && self.history.is_current(self.document.as_ref())
+    }
+
+    /// Takes back the last change.
+    pub fn undo(&mut self) {
+        // Maybe the last change is not finished, such as while an arrow key is held.
+        self.record();
+        if let Some(version) = self.history.undo() {
+            self.restore(version);
+        }
+    }
+
+    /// Brings back the change that was undone last.
+    pub fn redo(&mut self) {
+        self.record();
+        if let Some(version) = self.history.redo() {
+            self.restore(version);
+        }
+    }
+
+    fn restore(&mut self, version: Version) {
+        self.document = version.document;
+        let document = self.document.as_ref();
+        let exists = |id: &LayerId| document.is_some_and(|it| it.layer(*id).is_some());
+        // Undoing a deletion selects the layer that is back.
+        let selected = self.selected.filter(exists);
+        let selected = selected.or(version.selected.filter(exists));
+        if document.is_none() {
+            self.tool = Tool::Select;
+        }
+        self.drag = None;
+        self.select(selected);
     }
 
     fn selected_layer_mut(&mut self) -> Option<&mut Layer> {
@@ -198,59 +252,84 @@ impl Editor {
         if ui.ctx().egui_wants_keyboard_input() {
             return;
         }
-        let (text, cancel, delete, nudge) = ui.input(|input| {
-            (
-                input.key_pressed(Key::T) && input.modifiers.is_none(),
-                input.key_pressed(Key::Escape),
-                input.key_pressed(Key::Delete),
-                nudge_offset(input),
-            )
+        let (keys, pointer_down) = ui.input(|input| {
+            let keys = input.events.iter().filter_map(|event| match event {
+                Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } => Some((*key, *modifiers)),
+                _ => None,
+            });
+            (keys.collect::<Vec<_>>(), input.pointer.any_down())
         });
-        if text {
-            self.pick_text_tool();
+        for (key, modifiers) in keys {
+            self.handle_key(key, modifiers, pointer_down);
         }
-        if cancel && self.tool == Tool::Text {
-            self.tool = Tool::Select;
-        }
-        if let Some(id) = self.selected.filter(|_| delete) {
-            self.apply(id, LayerAction::Delete);
-        }
-        if let (Some(id), Some(document)) = (self.selected, &mut self.document)
-            && nudge != Vec2::ZERO
-        {
-            document.nudge(id, nudge);
+    }
+
+    fn handle_key(&mut self, key: Key, modifiers: Modifiers, pointer_down: bool) {
+        let plain = modifiers.is_none();
+        let command = modifiers.matches_exact(Modifiers::COMMAND);
+        let command_shift = modifiers.matches_exact(Modifiers::COMMAND | Modifiers::SHIFT);
+        match key {
+            Key::Escape if self.tool == Tool::Text => self.tool = Tool::Select,
+            Key::Delete => {
+                if let Some(id) = self.selected {
+                    self.apply(id, LayerAction::Delete);
+                }
+            }
+            // The pointer may be in the middle of a change, which has to end first.
+            Key::Z if command && !pointer_down => self.undo(),
+            Key::Z if command_shift && !pointer_down => self.redo(),
+            Key::Y if command && !pointer_down => self.redo(),
+            Key::V if plain && !pointer_down => self.tool = Tool::Select,
+            Key::R if plain && !pointer_down => self.tool = Tool::Resize,
+            Key::T if plain && !pointer_down => self.pick_text_tool(),
+            _ => {
+                if let Some(offset) = nudge_offset(key, modifiers)
+                    && let (Some(id), Some(document)) = (self.selected, &mut self.document)
+                {
+                    document.nudge(id, offset);
+                }
+            }
         }
     }
 }
 
-/// How far the arrow keys pressed in this frame move the selected layer, in canvas
-/// pixels: 1 for each press or key repeat, or 10 with Shift.
-fn nudge_offset(input: &InputState) -> Vec2 {
-    let mut offset = Vec2::ZERO;
-    for event in &input.events {
-        let Event::Key {
-            key,
-            pressed: true,
-            modifiers,
-            ..
-        } = event
-        else {
-            continue;
-        };
-        let direction = match key {
-            Key::ArrowLeft => Vec2::LEFT,
-            Key::ArrowRight => Vec2::RIGHT,
-            Key::ArrowUp => Vec2::UP,
-            Key::ArrowDown => Vec2::DOWN,
-            _ => continue,
-        };
-        if modifiers.is_none() {
-            offset += direction;
-        } else if modifiers.shift_only() {
-            offset += 10.0 * direction;
-        }
+/// Whether the user is in the middle of a change: dragging something, typing, or holding an
+/// arrow key. All of it becomes one step for undo.
+fn is_changing(ui: &Ui) -> bool {
+    const ARROWS: [Key; 4] = [
+        Key::ArrowLeft,
+        Key::ArrowRight,
+        Key::ArrowUp,
+        Key::ArrowDown,
+    ];
+    ui.ctx().text_edit_focused()
+        || ui.input(|input| {
+            input.pointer.any_down() || ARROWS.into_iter().any(|key| input.key_down(key))
+        })
+}
+
+/// How far an arrow key moves the selected layer, in canvas pixels: 1 for each press or key
+/// repeat, or 10 with Shift.
+fn nudge_offset(key: Key, modifiers: Modifiers) -> Option<Vec2> {
+    let direction = match key {
+        Key::ArrowLeft => Vec2::LEFT,
+        Key::ArrowRight => Vec2::RIGHT,
+        Key::ArrowUp => Vec2::UP,
+        Key::ArrowDown => Vec2::DOWN,
+        _ => return None,
+    };
+    if modifiers.is_none() {
+        Some(direction)
+    } else if modifiers.shift_only() {
+        Some(10.0 * direction)
+    } else {
+        None
     }
-    offset
 }
 
 /// The right-click menu of a layer, on the canvas and in the layers panel.

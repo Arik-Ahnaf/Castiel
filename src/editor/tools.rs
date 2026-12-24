@@ -21,8 +21,8 @@ pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect) {
         "Add an image first"
     };
     let tools = [
-        (Tool::Select, Icon::ArrowPointer, "Select and move"),
-        (Tool::Resize, Icon::Resize, "Resize"),
+        (Tool::Select, Icon::ArrowPointer, "Select and move (V)"),
+        (Tool::Resize, Icon::Resize, "Resize (R)"),
         (Tool::Text, Icon::Text, text_label),
     ];
 
