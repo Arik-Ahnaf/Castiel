@@ -28,7 +28,8 @@ fn main() -> eframe::Result {
             .with_app_id("castiel")
             .with_icon(icon.clone())
             .with_inner_size(app.window_size)
-            .with_min_inner_size(app.min_window_size());
+            .with_min_inner_size(app.min_window_size())
+            .with_window_level(app.window_level());
         let options = eframe::NativeOptions {
             viewport: castiel::window::floating(builder),
             ..Default::default()

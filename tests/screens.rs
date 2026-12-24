@@ -11,7 +11,7 @@ use castiel::theme::ThemeChoice;
 use eframe::egui::viewport::ResizeDirection;
 use eframe::egui::{
     Color32, ColorImage, CursorIcon, Event, Key, Modifiers, PointerButton, Pos2, Rect, UiBuilder,
-    Vec2, ViewportCommand, ViewportId, pos2,
+    Vec2, ViewportCommand, ViewportId, WindowLevel, pos2,
 };
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -662,6 +662,45 @@ fn losing_the_focus_hides_the_window() {
     // Not before the window had the focus.
     set_focus(&mut harness, false);
     assert!(!harness.state().is_hidden());
+    set_focus(&mut harness, true);
+    assert!(!harness.state().is_hidden());
+    set_focus(&mut harness, false);
+    assert!(harness.state().is_hidden());
+}
+
+#[test]
+fn a_pinned_window_stays_open_without_the_focus() {
+    let mut harness = floating_app();
+    let level = |harness: &AppHarness| {
+        let window = &harness.output().viewport_output[&ViewportId::ROOT];
+        let mut commands = window.commands.iter();
+        commands.find_map(|command| match command {
+            ViewportCommand::WindowLevel(level) => Some(*level),
+            _ => None,
+        })
+    };
+    set_focus(&mut harness, true);
+    harness.get_by_label("Pin window").click();
+    harness.step();
+    assert_eq!(level(&harness), Some(WindowLevel::AlwaysOnTop));
+    set_focus(&mut harness, false);
+    assert!(!harness.state().is_hidden());
+
+    // Esc still hides it, and it is still pinned when it opens again.
+    set_focus(&mut harness, true);
+    harness.key_press(Key::Escape);
+    harness.step();
+    assert!(harness.state().is_hidden());
+    let ctx = harness.ctx.clone();
+    harness.state_mut().open(&ctx);
+    set_focus(&mut harness, true);
+    set_focus(&mut harness, false);
+    assert!(!harness.state().is_hidden());
+
+    set_focus(&mut harness, true);
+    harness.get_by_label("Pin window").click();
+    harness.step();
+    assert_eq!(level(&harness), Some(WindowLevel::Normal));
     set_focus(&mut harness, true);
     assert!(!harness.state().is_hidden());
     set_focus(&mut harness, false);
@@ -1372,6 +1411,11 @@ fn render_screens() {
 
     let mut harness = app(true);
     save(&mut harness, "editor-text");
+    harness.get_by_label("Pin window").click();
+    harness.run();
+    harness.remove_cursor();
+    harness.run();
+    save(&mut harness, "editor-pinned");
     right_click(&mut harness, pos2(185.0, 148.0));
     save(&mut harness, "editor-menu");
 
