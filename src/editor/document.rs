@@ -49,6 +49,11 @@ pub struct TextLayer {
     pub fill: Color32,
     pub outline: Color32,
     pub outline_width: f32,
+    /// The box is as wide as its text, up to this width, where the text wraps. `None` once
+    /// the user has set the width.
+    pub fit_width: Option<f32>,
+    /// The height set by the user. The box is higher if its text needs that.
+    pub min_height: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -107,6 +112,11 @@ impl TextLayer {
     pub fn line_box_height(size: f32) -> f32 {
         size * 38.0 / 24.0
     }
+
+    /// The narrowest box, so that it can still be grabbed when it is empty.
+    fn min_width(&self) -> f32 {
+        self.size
+    }
 }
 
 impl Layer {
@@ -134,19 +144,68 @@ impl Layer {
         .map(|corner| rotate(corner, self.rect.center(), self.radians()))
     }
 
-    /// Changes the height. The top left corner stays where it appears on the canvas.
-    pub fn set_height(&mut self, height: f32) {
+    /// Changes the size. The point at `anchor`, a fraction of the size from the top left
+    /// corner, stays where it appears on the canvas.
+    pub fn set_size(&mut self, size: Vec2, anchor: Vec2) {
         // Ignore rounding errors, which would make the layer drift.
-        if (self.rect.height() - height).abs() < 0.01 {
+        if (self.rect.size() - size).abs().max_elem() < 0.01 {
             return;
         }
-        let top_left = self.corners()[0];
-        self.rect.set_height(height);
-        self.rect = self.rect.translate(top_left - self.corners()[0]);
+        let position = |layer: &Self| {
+            let point = layer.rect.min + layer.rect.size() * anchor;
+            rotate(point, layer.rect.center(), layer.radians())
+        };
+        let before = position(self);
+        self.rect = Rect::from_min_size(self.rect.min, size);
+        self.rect = self.rect.translate(before - position(self));
     }
 
-    /// Scales the layer, text included, so that `corner` follows `pointer`.
-    /// The opposite corner stays where it is.
+    /// Makes a text box as large as it has to be. `needed` is the size of its text when it
+    /// wraps at a width.
+    fn fit_text(&mut self, needed: impl Fn(&TextLayer, f32) -> Vec2) {
+        let LayerKind::Text(text) = &self.kind else {
+            return;
+        };
+        let needed = needed(text, text.fit_width.unwrap_or(self.rect.width()));
+        let width = match text.fit_width {
+            Some(largest) => needed.x.min(largest).max(text.min_width()),
+            None => self.rect.width(),
+        };
+        // It grows away from the side that the lines start from.
+        let x = match text.align {
+            TextAlign::Left | TextAlign::Justify => 0.0,
+            TextAlign::Center => 0.5,
+            TextAlign::Right => 1.0,
+        };
+        let height = needed.y.max(text.min_height);
+        self.set_size(vec2(width, height), vec2(x, 0.0));
+    }
+
+    /// Moves sides of a text box by `offset` on the canvas, and keeps the size of the letters.
+    /// `sides` has -1 for the left or top side, 1 for the right or bottom one, and 0 for none.
+    /// The box never gets smaller than its text, see [`Self::fit_text`] for `needed`.
+    pub fn stretch(&mut self, sides: Vec2, offset: Vec2, needed: impl Fn(&TextLayer, f32) -> Vec2) {
+        let offset = eframe::emath::Rot2::from_angle(-self.radians()) * offset;
+        let mut size = self.rect.size() + sides * offset;
+        let LayerKind::Text(text) = &mut self.kind else {
+            return;
+        };
+        if sides.x != 0.0 {
+            size.x = size.x.max(text.min_width());
+            text.fit_width = None;
+        }
+        if sides.y != 0.0 {
+            text.min_height = size.y.max(0.0);
+        }
+        size.y = needed(text, text.fit_width.unwrap_or(size.x))
+            .y
+            .max(text.min_height);
+        let anchor = |side: f32| if side < 0.0 { 1.0 } else { 0.0 };
+        self.set_size(size, vec2(anchor(sides.x), anchor(sides.y)));
+    }
+
+    /// Scales an image so that `corner` follows `pointer`. The opposite corner stays where
+    /// it is.
     pub fn resize(&mut self, corner: usize, pointer: Pos2) {
         const MIN_SIDE: f32 = 8.0;
         let anchor = self.corners()[(corner + 2) % 4];
@@ -157,10 +216,6 @@ impl Layer {
 
         self.rect =
             Rect::from_center_size(anchor + to_corner * scale / 2.0, self.rect.size() * scale);
-        if let LayerKind::Text(text) = &mut self.kind {
-            text.size *= scale;
-            text.outline_width *= scale;
-        }
     }
 }
 
@@ -266,10 +321,12 @@ impl Document {
         )
     }
 
-    /// Adds a caption centered on a point on the canvas.
+    /// Adds a caption centered on a point on the canvas. Its box fits the text after
+    /// [`Self::fit_text_boxes`].
     pub fn add_text(&mut self, text: &str, font: FontChoice, center: Pos2) -> LayerId {
         let size = (self.size.x * 24.0 / 270.0).max(8.0);
-        let box_size = vec2(self.size.x * 0.88, TextLayer::line_box_height(size));
+        let largest_width = self.size.x * 0.88;
+        let box_size = vec2(largest_width, TextLayer::line_box_height(size));
         let rect = Rect::from_center_size(center, box_size);
         let number = 1 + self
             .layers
@@ -290,6 +347,8 @@ impl Document {
                 fill: Color32::WHITE,
                 outline: Color32::from_rgb(0x3F, 0x38, 0x57),
                 outline_width: size / 8.0,
+                fit_width: Some(largest_width),
+                min_height: 0.0,
             }),
         )
     }
@@ -328,13 +387,11 @@ impl Document {
         }
     }
 
-    /// Makes every text box as high as `height` says its text needs at the box's width.
-    pub fn fit_text_boxes(&mut self, height: impl Fn(&TextLayer, f32) -> f32) {
+    /// Makes every text box as large as it has to be. `needed` is the size of a text when it
+    /// wraps at a width.
+    pub fn fit_text_boxes(&mut self, needed: impl Fn(&TextLayer, f32) -> Vec2) {
         for layer in &mut self.layers {
-            if let LayerKind::Text(text) = &layer.kind {
-                let height = height(text, layer.rect.width());
-                layer.set_height(height);
-            }
+            layer.fit_text(&needed);
         }
     }
 
@@ -479,25 +536,84 @@ mod tests {
     #[test]
     fn resizing_a_rotated_layer_keeps_the_opposite_corner() {
         let mut document = Document::demo();
-        let layer = document.layer_mut(2).unwrap();
+        let layer = document.layer_mut(1).unwrap();
         layer.rotation = 30.0;
         let before = layer.corners();
         layer.resize(2, before[0] + (before[2] - before[0]) * 2.0);
         assert!((layer.corners()[0] - before[0]).length() < 0.01);
-        assert!((layer.rect.width() - 476.0).abs() < 0.01);
-        let LayerKind::Text(text) = &layer.kind else {
-            panic!("expected text");
-        };
-        assert!((text.size - 48.0).abs() < 0.01);
+        assert!((layer.rect.width() - 540.0).abs() < 0.01);
     }
 
     #[test]
-    fn changing_the_height_of_a_rotated_layer_keeps_the_top_left_corner() {
+    fn stretching_a_rotated_text_box_keeps_the_other_sides_and_the_font_size() {
+        // Text that needs 1000 square pixels.
+        let needed = |_: &TextLayer, width: f32| vec2(100.0, 1000.0 / width);
+        for (sides, fixed, size) in [
+            (vec2(1.0, 1.0), 0, vec2(258.0, 68.0)),
+            (vec2(-1.0, -1.0), 2, vec2(218.0, 8.0)),
+            (vec2(1.0, 0.0), 0, vec2(258.0, 1000.0 / 258.0)),
+            (vec2(0.0, 1.0), 0, vec2(238.0, 68.0)),
+        ] {
+            let mut document = Document::demo();
+            let layer = document.layer_mut(2).unwrap();
+            layer.rotation = 30.0;
+            let before = layer.clone();
+            let offset = rotate(pos2(20.0, 30.0), Pos2::ZERO, layer.radians()).to_vec2();
+            layer.stretch(sides, offset, needed);
+            let off = (layer.rect.size() - size).length();
+            assert!(off < 0.01, "{sides:?} {:?}", layer.rect);
+            let moved = (layer.corners()[fixed] - before.corners()[fixed]).length();
+            assert!(moved < 0.01, "{sides:?} {moved}");
+            let (LayerKind::Text(text), LayerKind::Text(old)) = (&layer.kind, &before.kind) else {
+                panic!("expected text");
+            };
+            assert_eq!(text.size, old.size);
+            assert_eq!(text.fit_width.is_none(), sides.x != 0.0);
+        }
+
+        // Too small a box is as high as its text, and the opposite corner still stays.
+        let mut document = Document::demo();
+        let layer = document.layer_mut(2).unwrap();
+        layer.stretch(vec2(-1.0, -1.0), vec2(188.0, 300.0), needed);
+        assert_eq!(layer.rect.size(), vec2(50.0, 20.0));
+        assert_eq!(layer.rect.max, pos2(254.0, 50.0));
+    }
+
+    #[test]
+    fn a_text_box_fits_its_text_until_its_width_is_set() {
+        let mut document = Document::demo();
+        let needed = |_: &TextLayer, width: f32| vec2(width.min(100.0), 20.0);
+        document.fit_text_boxes(needed);
+        let rect = document.layer(2).unwrap().rect;
+        assert_eq!(
+            rect,
+            Rect::from_min_size(pos2(85.0, 12.0), vec2(100.0, 20.0))
+        );
+
+        // The other sides grow when the lines start on the right.
+        let layer = document.layer_mut(2).unwrap();
+        if let LayerKind::Text(text) = &mut layer.kind {
+            text.align = TextAlign::Right;
+        }
+        document.fit_text_boxes(|_, _| vec2(500.0, 20.0));
+        let rect = document.layer(2).unwrap().rect;
+        assert_eq!(rect.right(), 185.0);
+        assert!((rect.width() - 270.0 * 0.88).abs() < 0.01, "{rect:?}");
+
+        let layer = document.layer_mut(2).unwrap();
+        layer.stretch(Vec2::X, Vec2::X * -37.6, needed);
+        document.fit_text_boxes(needed);
+        let width = document.layer(2).unwrap().rect.width();
+        assert!((width - 200.0).abs() < 0.01, "{width}");
+    }
+
+    #[test]
+    fn changing_the_size_of_a_rotated_layer_keeps_the_anchor() {
         let mut document = Document::demo();
         let layer = document.layer_mut(2).unwrap();
         layer.rotation = 30.0;
         let before = layer.corners();
-        layer.set_height(80.0);
+        layer.set_size(vec2(238.0, 80.0), Vec2::ZERO);
         assert!((layer.corners()[0] - before[0]).length() < 0.01);
         assert!((layer.corners()[1] - before[1]).length() < 0.01);
         assert!((layer.rect.height() - 80.0).abs() < 0.01);

@@ -68,6 +68,8 @@ pub struct Editor {
     last_canvas_align: CanvasAlign,
     /// The text layer being typed in.
     editing: Option<LayerId>,
+    /// Whether to select all of its text when the typing starts.
+    select_all: bool,
     drag: Option<canvas::Drag>,
     zoom: Zoom,
     history: History,
@@ -106,7 +108,11 @@ impl CopiedLayer {
 
 impl Editor {
     pub fn demo() -> Self {
-        let document = Document::demo();
+        Self::open(Document::demo())
+    }
+
+    /// Starts with a document, which can't be undone.
+    pub fn open(document: Document) -> Self {
         let selected = document.layers().last().map(|layer| layer.id);
         Self {
             history: History::new(Some(document.clone()), selected),
@@ -333,14 +339,15 @@ impl Editor {
         }
     }
 
-    /// Adds a text layer centered on `center` and starts typing in it. Goes back to
+    /// Adds a text layer centered on `center` and starts typing over its text. Goes back to
     /// the select tool, so that the click that ends the typing adds no other text.
     fn add_text(&mut self, font: FontChoice, center: Pos2) {
         if let Some(document) = &mut self.document {
-            let id = document.add_text("Your text", font, center);
+            let id = document.add_text("Text", font, center);
             self.tool = Tool::Select;
             self.selected = Some(id);
             self.editing = Some(id);
+            self.select_all = true;
         }
     }
 

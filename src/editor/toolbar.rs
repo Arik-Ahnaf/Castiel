@@ -38,8 +38,9 @@ pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect) {
     let id = layer.id;
     let mut align = None;
 
+    // The text controls take the whole width of the smallest window.
     let (width, group_gap) = match layer.kind {
-        LayerKind::Text(_) => (420.0, 6.0),
+        LayerKind::Text(_) => (460.0, 4.0),
         LayerKind::Image(_) => (416.0, 8.0),
     };
     let bar = Rect::from_min_size(
@@ -57,7 +58,13 @@ pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect) {
         ui.spacing_mut().interact_size.y = 24.0;
         match &mut layer.kind {
             LayerKind::Text(text) => {
-                align = text_controls(ui, text, &mut last_text_align, &mut last_canvas_align);
+                align = text_controls(
+                    ui,
+                    text,
+                    &mut layer.rotation,
+                    &mut last_text_align,
+                    &mut last_canvas_align,
+                );
             }
             LayerKind::Image(image) => align = image_controls(ui, image, &mut layer.rotation),
         }
@@ -82,6 +89,7 @@ pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect) {
 fn text_controls(
     ui: &mut Ui,
     text: &mut TextLayer,
+    rotation: &mut f32,
     last_text_align: &mut TextAlign,
     last_canvas_align: &mut CanvasAlign,
 ) -> Option<CanvasAlign> {
@@ -96,6 +104,7 @@ fn text_controls(
         "Font size",
     ));
     text.outline_width *= text.size / size_before;
+    rotation_field(ui, rotation);
 
     group(ui, |ui| {
         let bold = IconButton::new(Icon::Bold, "Bold").selected(text.bold);
@@ -156,13 +165,17 @@ fn align_controls<T: Copy + PartialEq, const N: usize>(
     chosen
 }
 
-fn image_controls(ui: &mut Ui, image: &mut ImageLayer, rotation: &mut f32) -> Option<CanvasAlign> {
+fn rotation_field(ui: &mut Ui, rotation: &mut f32) {
     ui.add(ValueField::new(
         Glyph::Letter("R"),
         rotation,
         -360.0..=360.0,
         "Rotation",
     ));
+}
+
+fn image_controls(ui: &mut Ui, image: &mut ImageLayer, rotation: &mut f32) -> Option<CanvasAlign> {
+    rotation_field(ui, rotation);
     group(ui, |ui| {
         let flip = IconButton::with_glyph(Glyph::Letter("H"), "Flip horizontally")
             .selected(image.flip_horizontal);

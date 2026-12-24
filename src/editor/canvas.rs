@@ -1,12 +1,15 @@
 //! The meme preview: showing the layers, and moving them with the pointer.
 
+use eframe::egui::text::{CCursorRange, LayoutJob};
 use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{
     Align, Color32, CursorIcon, Frame, Id, Key, Painter, PointerButton, Pos2, Rect, Sense, Shape,
-    Stroke, StrokeKind, TextEdit, Ui, Vec2, vec2,
+    Stroke, StrokeKind, TextBuffer, TextEdit, Ui, Vec2, vec2,
 };
+use eframe::emath::Rot2;
 
-use super::render::{View, horizontal_align, paint_layer, text_box_height};
+use super::document::TextLayer;
+use super::render::{View, horizontal_align, paint_layer, text_box_size};
 use super::{Editor, Layer, LayerId, LayerKind, Tool, layer_menu};
 use crate::fonts::FontChoice;
 use crate::icons::Icon;
@@ -16,6 +19,10 @@ use crate::theme::Theme;
 const HANDLE_REACH: f32 = 8.0;
 /// Outside the handle, up to this far from the corner, the pointer rotates.
 const ROTATE_REACH: f32 = 20.0;
+/// How far from a side of a text box the pointer still grabs it.
+const SIDE_REACH: f32 = 5.0;
+/// How far the round handle that rotates a text box is above it.
+const ROTATE_HANDLE_GAP: f32 = 22.0;
 const TEXT_CURSOR_SIZE: f32 = 26.0;
 
 /// What the pointer is doing to the selected layer.
@@ -29,7 +36,14 @@ pub struct Drag {
 #[derive(Clone, Copy, PartialEq)]
 enum DragKind {
     Move,
-    Resize { corner: usize },
+    /// Scales an image.
+    Resize {
+        corner: usize,
+    },
+    /// Moves sides of a text box, see [`Layer::stretch`].
+    Stretch {
+        sides: Vec2,
+    },
     Rotate,
 }
 
@@ -61,15 +75,15 @@ pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect, caption_font: FontChoi
             editor.add_text(caption_font, view.to_canvas(pointer));
         }
     } else {
-        handle_pointer(editor, ui, &response, view);
+        handle_pointer(editor, ui, &response, view, fit);
     }
 
     let Some(document) = &mut editor.document else {
         return;
     };
-    // The heights also depend on the size of the window, which is nothing to undo.
+    // The sizes also depend on the size of the window, which is nothing to undo.
     let unchanged = editor.history.is_current(Some(document));
-    document.fit_text_boxes(|text, width| text_box_height(ui.painter(), text, width, fit));
+    document.fit_text_boxes(|text, width| text_box_size(ui.painter(), text, width, fit));
     if unchanged {
         editor.history.absorb(Some(document));
     }
@@ -92,8 +106,9 @@ pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect, caption_font: FontChoi
     if let Some(id) = editor.editing {
         edit_text(editor, ui, area, id, view);
     }
+    let typing = editor.editing.is_some();
     if let Some(layer) = editor.selected_layer_mut().filter(|layer| layer.visible) {
-        paint_selection(&preview, layer, view);
+        paint_selection(&preview, layer, view, typing);
     }
     if placing_text && let Some(pointer) = response.hover_pos().filter(|&pos| canvas.contains(pos))
     {
@@ -115,7 +130,14 @@ fn paint_text_cursor(ui: &Ui, pointer: Pos2) {
     Icon::ICursor.paint(ui, rect, theme.selection);
 }
 
-fn handle_pointer(editor: &mut Editor, ui: &Ui, response: &eframe::egui::Response, view: View) {
+/// `fit` is the view that the text boxes are measured in.
+fn handle_pointer(
+    editor: &mut Editor,
+    ui: &Ui,
+    response: &eframe::egui::Response,
+    view: View,
+    fit: View,
+) {
     let Some(document) = &editor.document else {
         return;
     };
@@ -154,6 +176,7 @@ fn handle_pointer(editor: &mut Editor, ui: &Ui, response: &eframe::egui::Respons
         && matches!(layer.kind, LayerKind::Text(_))
     {
         editor.editing = editor.selected;
+        editor.select_all = false;
     }
 
     if let Some(drag) = &editor.drag {
@@ -164,7 +187,9 @@ fn handle_pointer(editor: &mut Editor, ui: &Ui, response: &eframe::egui::Respons
                 .as_mut()
                 .and_then(|document| document.layer_mut(drag.layer.id)),
         ) {
-            drag.update(layer, view.to_canvas(pointer));
+            drag.update(layer, view.to_canvas(pointer), |text, width| {
+                text_box_size(ui.painter(), text, width, fit)
+            });
         }
         if response.drag_stopped() {
             editor.drag = None;
@@ -177,7 +202,8 @@ fn handle_pointer(editor: &mut Editor, ui: &Ui, response: &eframe::egui::Respons
 }
 
 impl Drag {
-    fn update(&self, layer: &mut Layer, pointer: Pos2) {
+    /// `needed` is the size of a text when it wraps at a width.
+    fn update(&self, layer: &mut Layer, pointer: Pos2, needed: impl Fn(&TextLayer, f32) -> Vec2) {
         *layer = self.layer.clone();
         match self.kind {
             DragKind::Move => layer.rect = layer.rect.translate(pointer - self.start),
@@ -186,6 +212,7 @@ impl Drag {
                 let offset = layer.corners()[corner] - self.start;
                 layer.resize(corner, pointer + offset);
             }
+            DragKind::Stretch { sides } => layer.stretch(sides, pointer - self.start, needed),
             DragKind::Rotate => {
                 let center = layer.rect.center();
                 let turned = (pointer - center).angle() - (self.start - center).angle();
@@ -209,20 +236,68 @@ fn handle_at(layer: &Layer, view: View, pointer: Pos2) -> Option<DragKind> {
     let corner = nearest_corner(layer, canvas_point);
     let distance = view.to_screen(layer.corners()[corner]).distance(pointer);
     if distance <= HANDLE_REACH {
-        Some(DragKind::Resize { corner })
-    } else if distance <= ROTATE_REACH && !layer.contains(canvas_point) {
+        return Some(corner_drag(layer, corner));
+    }
+    if matches!(layer.kind, LayerKind::Text(_)) {
+        if rotate_handle(layer, view).distance(pointer) <= HANDLE_REACH {
+            return Some(DragKind::Rotate);
+        }
+        if let Some(sides) = side_at(layer, view, canvas_point) {
+            return Some(DragKind::Stretch { sides });
+        }
+    }
+    if distance <= ROTATE_REACH && !layer.contains(canvas_point) {
         Some(DragKind::Rotate)
     } else {
         None
     }
 }
 
+/// What dragging a corner of a layer does.
+fn corner_drag(layer: &Layer, corner: usize) -> DragKind {
+    match layer.kind {
+        LayerKind::Image(_) => DragKind::Resize { corner },
+        LayerKind::Text(_) => DragKind::Stretch {
+            // Clockwise from the top left, like the corners.
+            sides: [
+                vec2(-1.0, -1.0),
+                vec2(1.0, -1.0),
+                vec2(1.0, 1.0),
+                vec2(-1.0, 1.0),
+            ][corner],
+        },
+    }
+}
+
+/// The side of a text box at a point on the canvas, as in [`Layer::stretch`].
+fn side_at(layer: &Layer, view: View, point: Pos2) -> Option<Vec2> {
+    let from_center = layer.to_local(point) - layer.rect.center();
+    // How far the point is outside the box in each direction, on the screen.
+    let outside = (from_center.abs() - layer.rect.size() / 2.0) * view.scale;
+    // Leave room to grab the middle of a small box.
+    let inside = (layer.rect.size() * view.scale / 4.0).min(Vec2::splat(SIDE_REACH));
+    if outside.max_elem() > SIDE_REACH {
+        None
+    } else if outside.x >= -inside.x && outside.x >= outside.y {
+        Some(vec2(from_center.x.signum(), 0.0))
+    } else if outside.y >= -inside.y {
+        Some(vec2(0.0, from_center.y.signum()))
+    } else {
+        None
+    }
+}
+
+/// Where the handle that rotates a text box is on the screen.
+fn rotate_handle(layer: &Layer, view: View) -> Pos2 {
+    let [top_left, top_right, ..] = layer.corners();
+    let top = view.to_screen(top_left.lerp(top_right, 0.5));
+    top + Rot2::from_angle(layer.radians()) * vec2(0.0, -ROTATE_HANDLE_GAP)
+}
+
 /// What dragging a layer by its body does, away from its handles.
 fn body_drag(tool: Tool, layer: &Layer, point: Pos2) -> DragKind {
     if tool == Tool::Resize {
-        DragKind::Resize {
-            corner: nearest_corner(layer, point),
-        }
+        corner_drag(layer, nearest_corner(layer, point))
     } else {
         DragKind::Move
     }
@@ -261,23 +336,52 @@ fn cursor(editor: &Editor, response: &eframe::egui::Response, view: View) -> Opt
         DragKind::Move => CursorIcon::Move,
         DragKind::Rotate => CursorIcon::Alias,
         DragKind::Resize { corner } => {
-            let diagonal = layer.corners()[corner] - layer.rect.center();
-            if diagonal.x * diagonal.y > 0.0 {
-                CursorIcon::ResizeNwSe
+            diagonal_cursor(layer.corners()[corner] - layer.rect.center())
+        }
+        DragKind::Stretch { sides } => {
+            let rotation = Rot2::from_angle(layer.radians());
+            if sides.x != 0.0 && sides.y != 0.0 {
+                diagonal_cursor(rotation * (sides * layer.rect.size()))
             } else {
-                CursorIcon::ResizeNeSw
+                // The nearest of the four directions.
+                let degrees = (rotation * sides).angle().to_degrees().rem_euclid(180.0);
+                match (degrees / 45.0).round() as u8 {
+                    1 => CursorIcon::ResizeNwSe,
+                    2 => CursorIcon::ResizeVertical,
+                    3 => CursorIcon::ResizeNeSw,
+                    _ => CursorIcon::ResizeHorizontal,
+                }
             }
         }
     })
 }
 
-fn paint_selection(painter: &Painter, layer: &Layer, view: View) {
+fn diagonal_cursor(diagonal: Vec2) -> CursorIcon {
+    if diagonal.x * diagonal.y > 0.0 {
+        CursorIcon::ResizeNwSe
+    } else {
+        CursorIcon::ResizeNeSw
+    }
+}
+
+fn paint_selection(painter: &Painter, layer: &Layer, view: View, typing: bool) {
     let theme = Theme::of(painter.ctx());
     let stroke = Stroke::new(2.0, theme.selection);
+    if typing && layer.rotation != 0.0 {
+        // The field for typing can't be rotated.
+        painter.rect_stroke(view.rect(layer.rect), 0, stroke, StrokeKind::Middle);
+        return;
+    }
     let corners = layer.corners().map(|corner| view.to_screen(corner));
     painter.add(Shape::closed_line(corners.to_vec(), stroke));
     if layer.locked {
         return;
+    }
+    if matches!(layer.kind, LayerKind::Text(_)) && !typing {
+        let handle = rotate_handle(layer, view);
+        let top = corners[0].lerp(corners[1], 0.5);
+        painter.line_segment([top, handle], stroke);
+        painter.circle(handle, 5.0, theme.handle, stroke);
     }
     for corner in corners {
         painter.rect(
@@ -296,6 +400,7 @@ fn text_field_id(layer: LayerId) -> Id {
 
 /// Puts a text field over the layer until it loses focus.
 fn edit_text(editor: &mut Editor, ui: &mut Ui, area: Rect, id: LayerId, view: View) {
+    let select_all = std::mem::take(&mut editor.select_all);
     let layer = editor.document.as_mut().and_then(|d| d.layer_mut(id));
     let Some(layer) = layer else {
         editor.editing = None;
@@ -315,21 +420,29 @@ fn edit_text(editor: &mut Editor, ui: &mut Ui, area: Rect, id: LayerId, view: Vi
         // The field has its own undo, which must not bring back text from the last time.
         TextEditState::default().store(ui.ctx(), field_id);
     }
+    // A box that fits its text only wraps at its largest width. The letters have other widths
+    // here than on the canvas, so they would sometimes wrap in the box.
+    let wrap_width = text.fit_width.unwrap_or(layer.rect.width()) * view.scale;
+    let font = text.font.id(size);
+    let align = horizontal_align(text.align);
+    let mut layouter = |ui: &Ui, text: &dyn TextBuffer, _: f32| {
+        let text = text.as_str().to_owned();
+        let mut job = LayoutJob::simple(text, font.clone(), theme.selection, wrap_width);
+        job.halign = align;
+        ui.painter().layout_job(job)
+    };
     let output = ui.scope(|ui| {
         ui.set_clip_rect(area);
         ui.painter().rect_filled(rect, 0, theme.handle);
         // The field covers the user's image, so it keeps its colors in every theme.
-        ui.visuals_mut().override_text_color = Some(theme.selection);
         ui.visuals_mut().text_cursor.stroke.color = theme.selection;
         ui.put(
             rect,
             TextEdit::multiline(&mut text.text)
                 .id(field_id)
-                .font(text.font.id(size))
-                .align(eframe::egui::Align2([
-                    horizontal_align(text.align),
-                    Align::Center,
-                ]))
+                .font(font.clone())
+                .layouter(&mut layouter)
+                .align(eframe::egui::Align2([align, Align::Center]))
                 .desired_rows(1)
                 .desired_width(rect.width())
                 .frame(Frame::NONE),
@@ -338,6 +451,12 @@ fn edit_text(editor: &mut Editor, ui: &mut Ui, area: Rect, id: LayerId, view: Vi
     let response = output.inner;
     if started {
         response.request_focus();
+        // The field drops a selection from before it has the focus.
+        if select_all && let Some(mut state) = TextEditState::load(ui.ctx(), field_id) {
+            let all = CCursorRange::select_all_str(&text.text);
+            state.cursor.set_char_range(Some(all));
+            state.store(ui.ctx(), field_id);
+        }
         ui.ctx().request_repaint();
     } else if !response.has_focus() || ui.input(|input| input.key_pressed(Key::Escape)) {
         editor.editing = None;
