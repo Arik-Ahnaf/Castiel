@@ -74,6 +74,7 @@ icons! {
     TextAlignJustify => "text-align-justify",
     TextAlignLeft => "text-align-left",
     TextAlignRight => "text-align-right",
+    Thumbtack => "thumbtack",
     Trash => "trash",
 }
 

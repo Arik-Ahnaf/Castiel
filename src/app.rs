@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use eframe::egui::{
-    Align2, Context, Event, FontId, Rect, Stroke, StrokeKind, Ui, Vec2, ViewportBuilder,
-    ViewportClass, ViewportCommand, ViewportId, pos2, vec2,
+    Align2, Context, Event, FontId, Rect, Stroke, StrokeKind, Ui, UserAttentionType, Vec2,
+    ViewportBuilder, ViewportClass, ViewportCommand, ViewportId, WindowLevel, pos2, vec2,
 };
 use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 
@@ -65,6 +65,10 @@ pub struct App {
     /// The shortcut that the background was last asked to set.
     shortcut: Option<Shortcut>,
     hidden: bool,
+    /// Whether the window stays open when the user clicks somewhere else. Not saved.
+    pinned: bool,
+    /// Whether the window only closes so that a new one opens in front of the others.
+    reopening: bool,
     /// Frames until a hidden window closes, on systems that can't hide it.
     close_in: Option<u8>,
     /// Whether the window is surely on the screen, so that others open in front of it.
@@ -116,6 +120,8 @@ impl App {
             background,
             shortcut: None,
             hidden: true,
+            pinned: false,
+            reopening: false,
             close_in: None,
             settled: false,
             quitting: false,
@@ -129,6 +135,15 @@ impl App {
 
     pub fn is_hidden(&self) -> bool {
         self.hidden
+    }
+
+    /// A pinned window also stays above others, except on Wayland, where apps can't ask for that.
+    pub fn window_level(&self) -> WindowLevel {
+        if self.pinned {
+            WindowLevel::AlwaysOnTop
+        } else {
+            WindowLevel::Normal
+        }
     }
 
     /// The smallest size of the window, without the UI scale.
@@ -157,7 +172,10 @@ impl App {
     }
 
     /// Waits until a closed window has to open again. Returns false if the app has to end.
-    pub fn wait(&self) -> bool {
+    pub fn wait(&mut self) -> bool {
+        if std::mem::take(&mut self.reopening) && !self.quitting {
+            return true;
+        }
         let background = self.background.as_ref().filter(|it| it.can_hide());
         !self.quitting && background.is_some_and(|it| it.wait() == Request::Show)
     }
@@ -182,6 +200,34 @@ impl App {
         }
     }
 
+    /// Brings the window in front of the others, which may cover it while it is pinned.
+    fn raise(&mut self, ctx: &Context, frame: &eframe::Frame) {
+        if !is_wayland(frame) {
+            ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+            return;
+        }
+        let focused = ctx.input(|input| {
+            let mut windows = input.raw.viewports.values();
+            windows.any(|window| window.focused == Some(true))
+        });
+        // A window that just opened gets the focus soon.
+        if focused || !self.settled {
+            return;
+        }
+        let has_children = self.settings_window.is_some() || self.about_window.is_some();
+        if has_children || self.needs_window() {
+            let attention = ViewportCommand::RequestUserAttention(UserAttentionType::Informational);
+            ctx.send_viewport_cmd_to(ViewportId::ROOT, attention);
+            return;
+        }
+        // Wayland doesn't let windows come to the front, but new ones open there. This doesn't
+        // wait for more frames, because a covered window doesn't get any.
+        self.hidden = true;
+        self.reopening = true;
+        self.editor.stop_drag();
+        ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
+    }
+
     /// Closes the hidden window, a few frames after the settings window is gone.
     fn close_hidden(&mut self, ctx: &Context) {
         match self.close_in {
@@ -201,7 +247,7 @@ impl App {
 
     /// Handles the tray icon, the shortcut, and closing the window. On Windows, this also
     /// runs while the window is hidden.
-    fn handle_requests(&mut self, ctx: &Context) {
+    fn handle_requests(&mut self, ctx: &Context, frame: &eframe::Frame) {
         // A window that is closing leaves the requests for the next one.
         while cfg!(windows) || !self.hidden {
             match self.background.as_ref().and_then(Background::poll) {
@@ -213,7 +259,7 @@ impl App {
                         self.shown();
                         ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
                     }
-                    ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+                    self.raise(ctx, frame);
                 }
                 Some(Request::Quit) => self.quit(ctx),
                 None => break,
@@ -231,15 +277,17 @@ impl App {
         }
     }
 
-    /// Hides the window once the user clicked somewhere else.
-    fn hide_without_focus(&mut self, ctx: &Context) {
-        // These take the focus, or need the window to finish.
-        let asking = self.background.as_ref().is_some_and(Background::is_asking);
-        if asking
+    /// Whether something is open that takes the focus, or that needs the window to finish.
+    fn needs_window(&self) -> bool {
+        self.background.as_ref().is_some_and(Background::is_asking)
             || self.importer.is_picking()
             || self.exporter.is_saving()
             || self.updater.is_updating()
-        {
+    }
+
+    /// Hides the window once the user clicked somewhere else, unless it is pinned.
+    fn hide_without_focus(&mut self, ctx: &Context) {
+        if self.pinned || self.needs_window() {
             self.focus = Focus::default();
             return;
         }
@@ -395,6 +443,19 @@ impl App {
             };
         }
 
+        let pin = Rect::from_center_size(gear.center() - vec2(28.0, 0.0), Vec2::splat(28.0));
+        let button = IconButton::new(Icon::Thumbtack, "Pin window")
+            .size(28.0)
+            .icon_size(20.0)
+            .bare()
+            .selected(self.pinned);
+        let clicked = ui.put(pin, button).clicked();
+        if clicked && ui.ctx().current_pass_index() == 0 {
+            self.pinned = !self.pinned;
+            let level = ViewportCommand::WindowLevel(self.window_level());
+            ui.ctx().send_viewport_cmd_to(ViewportId::ROOT, level);
+        }
+
         ui.painter().text(
             pos2(window.right() - 20.0, window.bottom() - 15.0),
             Align2::RIGHT_CENTER,
@@ -541,6 +602,7 @@ impl App {
     }
 
     fn show_settings(&mut self, ctx: &Context) {
+        let level = self.window_level();
         let visible = self.settled && !self.hidden;
         let Some(window) = self.settings_window.as_mut().filter(|_| visible) else {
             return;
@@ -549,7 +611,8 @@ impl App {
             .with_title("Castiel settings")
             .with_app_id("castiel")
             .with_inner_size(SettingsWindow::SIZE)
-            .with_min_inner_size(SettingsWindow::SIZE);
+            .with_min_inner_size(SettingsWindow::SIZE)
+            .with_window_level(level);
         let closed = ctx.show_viewport_immediate(settings_id(), builder, |ui, class| {
             if class == ViewportClass::EmbeddedWindow {
                 ui.set_min_size(SettingsWindow::SIZE);
@@ -573,6 +636,7 @@ impl App {
     }
 
     fn show_about(&mut self, ctx: &Context) {
+        let level = self.window_level();
         let visible = self.settled && !self.hidden;
         let Some(window) = self.about_window.as_mut().filter(|_| visible) else {
             return;
@@ -582,6 +646,7 @@ impl App {
             .with_app_id("castiel")
             .with_inner_size(AboutWindow::SIZE)
             .with_min_inner_size(AboutWindow::SIZE)
+            .with_window_level(level)
             .with_resizable(false);
         let closed = ctx.show_viewport_immediate(about_id(), builder, |ui, class| {
             if class == ViewportClass::EmbeddedWindow {
@@ -621,8 +686,8 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
-        self.handle_requests(ctx);
+    fn logic(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
+        self.handle_requests(ctx, frame);
     }
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
@@ -692,7 +757,11 @@ fn is_typed(event: &Event) -> bool {
 }
 
 /// Whether files can be dropped on the window. winit 0.30 doesn't support that on Wayland.
-fn can_drop(window: &eframe::Frame) -> bool {
-    let display = window.display_handle().map(|display| display.as_raw());
-    !matches!(display, Ok(RawDisplayHandle::Wayland(_)))
+fn can_drop(frame: &eframe::Frame) -> bool {
+    !is_wayland(frame)
+}
+
+fn is_wayland(frame: &eframe::Frame) -> bool {
+    let display = frame.display_handle().map(|display| display.as_raw());
+    matches!(display, Ok(RawDisplayHandle::Wayland(_)))
 }

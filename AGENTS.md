@@ -47,6 +47,7 @@ Castiel is an open-source (MIT) desktop meme maker. Users paste, drop, or browse
 - The app keeps running with a tray icon. The tray icon, starting the app again, or the shortcut shows the window. Only "Quit" in the tray menu, or "Exit" in the File menu (Ctrl+Q), ends the app.
 - The shortcut is off until the user turns it on in the settings, where they can also record another one than Ctrl+Alt+M. It is set in the system through the desktop portal or `RegisterHotKey`, and freed when it is turned off or changed.
 - Esc, or a click outside the app's windows, hides it. Esc first goes to an open menu, text field, tool, or the settings window. The app stays visible while a file dialog is open or an update is running.
+- The pin button keeps the window open when the user clicks outside it. Esc still hides it. A pinned window stays above others, except on Wayland, where apps can't ask for that: there, showing a covered window closes it and opens a new one in front. The pin lasts until the app ends, and is not saved.
 - Unfinished work stays in memory while the app runs. It is not saved to disk.
 - Wayland can't hide windows, so on Linux the window closes and a new one opens later, while `App` outlives both. The desktop decides where the new one appears.
 - If nothing could show a hidden window again, such as without D-Bus on Linux, closing it ends the app.

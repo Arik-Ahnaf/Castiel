@@ -147,3 +147,9 @@
 - **Files:** src/menubar.rs, src/about.rs, src/app.rs, src/components/menu.rs, src/editor/mod.rs, src/import.rs, src/update/mod.rs, assets/icons/, tests/screens.rs, AGENTS.md
 - **Verified:** `cargo test` (also the ignored screen tests), clippy, and fmt pass on Linux. The three menus and the About window were compared with the design in rendered screens. Not tried on a desktop or with the real clipboard, and the Windows build was not checked.
 - **Limitations:** "Save project" is grayed out, because version 1 has no project files.
+
+## 2026-12-24 09:48 +06 — Pin button
+- **What:** Added the pin button from the design beside the gear. While it is on, clicking outside the window doesn't hide it; Esc still does. The window and its child windows also ask to stay above others, which Wayland doesn't support. Since a pinned window can be covered there, the tray icon and the shortcut close it and open a new one in front, or ask for attention while a dialog or a child window is open.
+- **Files:** src/app.rs, src/main.rs, assets/icons/thumbtack.svg, tests/screens.rs, AGENTS.md
+- **Verified:** `cargo test` (also the ignored screen tests), clippy, and fmt pass on Linux. Both states of the button were compared with the design's values in rendered screens. Bringing a covered window to the front was not tried on a desktop, and the Windows build was not checked.
+- **Limitations:** The design doesn't say what the pin does. It is off again after the app restarts.
