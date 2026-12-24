@@ -44,7 +44,7 @@ Castiel is an open-source (MIT) desktop meme maker. Users paste, drop, or browse
 
 **Windows and background** (`src/background/`, `src/window.rs`)
 - The main window has no OS title bar. Its empty parts drag it, and its edges resize it. The settings window has one.
-- The app keeps running with a tray icon. The tray icon, starting the app again, or the shortcut shows the window. Only "Quit" in the tray menu ends the app.
+- The app keeps running with a tray icon. The tray icon, starting the app again, or the shortcut shows the window. Only "Quit" in the tray menu, or "Exit" in the File menu (Ctrl+Q), ends the app.
 - The shortcut is off until the user turns it on in the settings, where they can also record another one than Ctrl+Alt+M. It is set in the system through the desktop portal or `RegisterHotKey`, and freed when it is turned off or changed.
 - Esc, or a click outside the app's windows, hides it. Esc first goes to an open menu, text field, tool, or the settings window. The app stays visible while a file dialog is open or an update is running.
 - Unfinished work stays in memory while the app runs. It is not saved to disk.

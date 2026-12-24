@@ -65,6 +65,23 @@ impl Picture {
         Vec2::new(width as f32, height as f32)
     }
 
+    /// The full image.
+    pub fn image(&self) -> &ColorImage {
+        &self.levels[0]
+    }
+
+    /// Whether the other picture shows the same. Copying transparent pixels to the clipboard
+    /// and back may change them a little.
+    pub fn looks_like(&self, other: &Self) -> bool {
+        let (image, other) = (self.image(), other.image());
+        let mut pixels = image.pixels().iter().zip(other.pixels());
+        image.resolution() == other.resolution()
+            && pixels.all(|(a, b)| {
+                let channels = a.to_array().into_iter().zip(b.to_array());
+                channels.into_iter().all(|(a, b)| a.abs_diff(b) <= 2)
+            })
+    }
+
     /// The smallest copy that is at least `shown` physical pixels large and fits in a texture.
     fn level_for(&self, shown: Vec2, max_side: usize) -> usize {
         let fits = |level: &ColorImage| level.width().max(level.height()) <= max_side;

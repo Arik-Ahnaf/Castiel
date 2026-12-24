@@ -28,8 +28,18 @@ pub struct Importer {
     paste_key: PasteKey,
 }
 
+/// What to add to the meme.
+pub enum Imported {
+    /// From a file.
+    Image(Picture),
+    /// From the clipboard.
+    PastedImage(Picture),
+    /// The clipboard has the text of the copied layer.
+    CopiedLayer,
+}
+
 enum Update {
-    Added(Picture),
+    Added(Imported),
     Failed(String),
     /// The dialog was closed, and this many files were picked.
     Picked(usize),
@@ -59,12 +69,12 @@ impl Importer {
         self.picking
     }
 
-    /// Returns the images that are ready, in the order to add them.
-    pub fn finished(&mut self, messages: &mut MessageLine) -> Vec<Picture> {
-        let mut pictures = Vec::new();
+    /// Returns what is ready, in the order to add it.
+    pub fn finished(&mut self, messages: &mut MessageLine) -> Vec<Imported> {
+        let mut imported = Vec::new();
         while let Ok(update) = self.receiver.try_recv() {
             match update {
-                Update::Added(picture) => pictures.push(picture),
+                Update::Added(item) => imported.push(item),
                 Update::Failed(error) => messages.error(error),
                 Update::Picked(count) => {
                     self.picking = false;
@@ -76,7 +86,7 @@ impl Importer {
                 Update::Finished => self.reading -= 1,
             }
         }
-        pictures
+        imported
     }
 
     /// Opens the system's dialog for picking images. `window` is the window it belongs to.
@@ -113,20 +123,22 @@ impl Importer {
     }
 
     /// Adds what was pasted in this frame. While `typing`, pasted text belongs to the
-    /// text field.
-    pub fn handle_paste(&mut self, ctx: &Context, messages: &mut MessageLine, typing: bool) {
+    /// text field. `copied` is the text of the copied layer.
+    pub fn handle_paste(
+        &mut self,
+        ctx: &Context,
+        messages: &mut MessageLine,
+        typing: bool,
+        copied: Option<&str>,
+    ) {
         match ctx.input(|input| self.paste_key.update(input)) {
             Some(Pasted::Image(image)) => {
                 self.read(ctx, messages, move |output| output.add_pixels(image));
             }
             Some(Pasted::Text(text)) if !typing => {
+                let copied = copied.map(str::to_owned);
                 self.read(ctx, messages, move |output| {
-                    let paths = paths_in(&text);
-                    if paths.is_empty() {
-                        output.add_clipboard();
-                    } else {
-                        output.add_files(&paths);
-                    }
+                    output.add_text(&text, copied.as_deref());
                 });
             }
             Some(Pasted::Other) if !typing => {
@@ -134,6 +146,15 @@ impl Importer {
             }
             _ => {}
         }
+    }
+
+    /// Does the same as the paste shortcut.
+    pub fn paste(&mut self, ctx: &Context, messages: &mut MessageLine, copied: Option<&str>) {
+        let copied = copied.map(str::to_owned);
+        self.read(ctx, messages, move |output| {
+            let text = Clipboard::new().and_then(|mut clipboard| clipboard.get_text());
+            output.add_text(&text.unwrap_or_default(), copied.as_deref());
+        });
     }
 
     fn read(
@@ -239,7 +260,7 @@ impl Output {
     fn add_files(&self, paths: &[PathBuf]) {
         for path in paths {
             self.send(match read_file(path) {
-                Ok(picture) => Update::Added(picture),
+                Ok(picture) => Update::Added(Imported::Image(picture)),
                 Err(problem) => {
                     let name = path.file_name().unwrap_or(path.as_os_str());
                     Update::Failed(format!("Couldn't add {}: {problem}", name.display()))
@@ -250,9 +271,23 @@ impl Output {
 
     fn add_pixels(&self, image: Arc<ColorImage>) {
         self.send(match Picture::new(image) {
-            Ok(picture) => Update::Added(picture),
+            Ok(picture) => Update::Added(Imported::PastedImage(picture)),
             Err(error) => Update::Failed(format!("Couldn't paste: {}", describe(error))),
         });
+    }
+
+    /// Adds what a text on the clipboard stands for: a copied layer, or files.
+    fn add_text(&self, text: &str, copied: Option<&str>) {
+        let is_copied = |copied: &str| copied.lines().eq(text.lines());
+        if !text.is_empty() && copied.is_some_and(is_copied) {
+            return self.send(Update::Added(Imported::CopiedLayer));
+        }
+        let paths = paths_in(text);
+        if paths.is_empty() {
+            self.add_clipboard();
+        } else {
+            self.add_files(&paths);
+        }
     }
 
     /// Looks for copied files and images. Browsers and some other apps offer a text along

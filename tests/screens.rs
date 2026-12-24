@@ -1,6 +1,7 @@
 //! Drives the real app without a window, and renders the screens drawn in the design.
 
 use castiel::App;
+use castiel::about::AboutWindow;
 use castiel::background::Background;
 use castiel::editor::{Document, Editor, EditorAction, LayerKind, Snapshot, TextAlign, Tool};
 use castiel::fonts::FontChoice;
@@ -1092,6 +1093,183 @@ fn clicking_the_empty_canvas_asks_for_an_image() {
     assert!(harness.state().actions.is_empty());
 }
 
+fn pick_from_menu(harness: &mut AppHarness, menu: &str, entry: &str) {
+    harness.get_by_label(menu).click();
+    harness.run();
+    harness.get_by_label(entry).click();
+    harness.run_steps(4);
+}
+
+#[test]
+fn the_edit_menu_changes_the_layers() {
+    let mut harness = app(true);
+    let before = document(&harness);
+    pick_from_menu(&mut harness, "Edit menu", "Delete");
+    assert_eq!(layer_count(&harness), 2);
+    // Nothing is selected now, so this does nothing.
+    pick_from_menu(&mut harness, "Edit menu", "Delete");
+    assert_eq!(layer_count(&harness), 2);
+    harness.key_press(Key::Escape);
+    harness.run();
+    // One step for each click.
+    pick_from_menu(&mut harness, "Edit menu", "Undo");
+    assert_eq!(document(&harness), before);
+    pick_from_menu(&mut harness, "Edit menu", "Redo");
+    assert_eq!(layer_count(&harness), 2);
+}
+
+#[test]
+fn new_starts_over_and_can_be_undone() {
+    let mut harness = app(true);
+    let before = document(&harness);
+    pick_from_menu(&mut harness, "File menu", "New");
+    assert!(harness.state().editor.document.is_none());
+    undo(&mut harness);
+    assert_eq!(document(&harness), before);
+
+    // The keys also work on the other page, and go back to the editor.
+    harness.get_by_label("Browse").click();
+    harness.run();
+    assert!(shows(&harness, "Not available yet"));
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::N);
+    harness.run();
+    assert!(harness.state().editor.document.is_none());
+    assert!(!shows(&harness, "Not available yet"));
+}
+
+#[test]
+fn an_open_menu_follows_the_pointer_and_keeps_the_arrow_keys() {
+    let mut harness = app(true);
+    harness.get_by_label("File menu").hover();
+    harness.run();
+    assert!(harness.query_by_label("Exit").is_none());
+    harness.get_by_label("File menu").click();
+    harness.run();
+    harness.get_by_label("Exit");
+    let help = harness.get_by_label("Help menu").rect().center();
+    harness.hover_at(help);
+    harness.run();
+    assert!(harness.query_by_label("Exit").is_none());
+    harness.get_by_label("About");
+
+    let position = top_layer_position(&harness);
+    harness.key_press(Key::ArrowDown);
+    harness.run();
+    assert_eq!(top_layer_position(&harness), position);
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(harness.query_by_label("About").is_none());
+}
+
+#[test]
+fn menus_do_not_hide_the_window_but_exit_closes_the_app() {
+    let mut harness = floating_app();
+    harness.get_by_label("File menu").click();
+    harness.run();
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(!harness.state().is_hidden());
+
+    harness.event(Event::Key {
+        key: Key::Q,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::COMMAND,
+    });
+    harness.step();
+    let window = &harness.output().viewport_output[&ViewportId::ROOT];
+    assert!(window.commands.contains(&ViewportCommand::Close));
+    assert!(!harness.state().is_hidden());
+}
+
+#[test]
+fn layers_can_be_cut_copied_and_pasted() {
+    use eframe::egui::OutputCommand;
+    let mut harness = app(true);
+    let original = document(&harness).layers()[2].clone();
+    harness.event(Event::Copy);
+    harness.step();
+    let text = "On the first try".to_owned();
+    let commands = &harness.output().platform_output.commands;
+    assert!(matches!(&commands[..], [OutputCommand::CopyText(it)] if *it == text));
+    harness.event(Event::Paste(text.clone()));
+    wait_until(&mut harness, |harness| layer_count(harness) == 4);
+    let copy = document(&harness).layers()[3].clone();
+    assert_eq!(copy.kind, original.kind);
+    assert_eq!(
+        copy.rect,
+        original.rect.translate(Vec2::splat(10.0)),
+        "next to the original"
+    );
+    assert_eq!(selected_name(&harness).as_deref(), Some("Text 2 copy"));
+
+    // Cutting and pasting brings it back to the same place.
+    harness.event(Event::Cut);
+    harness.run();
+    assert_eq!(layer_count(&harness), 3);
+    harness.event(Event::Paste(text));
+    wait_until(&mut harness, |harness| layer_count(harness) == 4);
+    assert_eq!(top_layer_rect(&harness), copy.rect);
+
+    // An image keeps its size and place on the canvas, unless another one was copied since.
+    paste_image(&mut harness, [100, 50], Color32::GREEN);
+    harness.key_press(Key::ArrowLeft);
+    harness.run();
+    let moved = top_layer_rect(&harness);
+    harness.event(Event::Copy);
+    harness.step();
+    let commands = &harness.output().platform_output.commands;
+    assert!(matches!(&commands[..], [OutputCommand::CopyImage(_)]));
+    paste_image(&mut harness, [100, 50], Color32::GREEN);
+    let next = moved.translate(Vec2::splat(10.0));
+    assert_eq!(top_layer_rect(&harness), next);
+    paste_image(&mut harness, [100, 50], Color32::RED);
+    assert_eq!(
+        top_layer_rect(&harness).center(),
+        document(&harness).size.to_pos2() / 2.0
+    );
+}
+
+#[test]
+fn the_help_menu_opens_the_shortcuts_and_the_about_window() {
+    let mut harness = app(false);
+    pick_from_menu(&mut harness, "Help menu", "Keyboard shortcuts");
+    harness.run_steps(30);
+    // The setting is scrolled into view, so it can be used at once.
+    harness.get_by_label("Shortcuts").click();
+    harness.run();
+    harness.get_by_label("Save").click();
+    harness.run();
+    assert!(harness.state().settings.shortcuts.enabled);
+
+    pick_from_menu(&mut harness, "Help menu", "About");
+    for (link, url) in [
+        ("@ArikAhnaf1", "https://x.com/ArikAhnaf1"),
+        ("Arik-Ahnaf/Castiel", env!("CARGO_PKG_REPOSITORY")),
+    ] {
+        use eframe::egui::OutputCommand;
+        let row = harness.get_by_label(link).rect().center();
+        harness.hover_at(row);
+        harness.step();
+        harness.drag_at(row);
+        harness.step();
+        harness.event(Event::PointerButton {
+            pos: row,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        });
+        harness.step();
+        let commands = &harness.output().platform_output.commands;
+        let opens = |it: &OutputCommand| matches!(it, OutputCommand::OpenUrl(it) if it.url == url);
+        assert!(commands.iter().any(opens), "{link}: {commands:?}");
+    }
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert!(harness.query_by_label("@ArikAhnaf1").is_none());
+}
+
 /// Whether `text` was painted in the last frame.
 fn shows(harness: &AppHarness, text: &str) -> bool {
     harness.output().shapes.iter().any(|clipped| {
@@ -1178,6 +1356,19 @@ fn render_screens() {
     harness.state_mut().updater.demo();
     harness.run();
     save(&mut harness, "update");
+
+    for (menu, first, name) in [
+        ("File menu", "New", "menu-file"),
+        ("Edit menu", "Cut", "menu-edit"),
+        ("Help menu", "Keyboard shortcuts", "menu-help"),
+    ] {
+        let mut harness = app(true);
+        harness.get_by_label(menu).click();
+        harness.run();
+        harness.get_by_label(first).hover();
+        harness.run();
+        save(&mut harness, name);
+    }
 
     let mut harness = app(true);
     save(&mut harness, "editor-text");
@@ -1270,6 +1461,21 @@ fn render_screens() {
         harness.remove_cursor();
         harness.run();
         save(&mut harness, &format!("editor-{name}-color-picker"));
+
+        let mut harness = Harness::builder()
+            .with_size(AboutWindow::SIZE)
+            .with_max_steps(20)
+            .with_context_setup(|ctx| drop(App::new(ctx, false)))
+            .build_ui_state(
+                |ui, window: &mut AboutWindow| {
+                    let builder = UiBuilder::new().max_rect(ui.ctx().content_rect());
+                    ui.scope_builder(builder, |ui| window.show(ui));
+                },
+                AboutWindow::default(),
+            );
+        theme.theme().apply(&harness.ctx);
+        harness.run();
+        save(&mut harness, &format!("about-{name}"));
 
         let mut harness = Harness::builder()
             .with_size(SettingsWindow::SIZE)

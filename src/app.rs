@@ -1,4 +1,4 @@
-//! The main window: the tabs, the current page and the settings window.
+//! The main window: the menubar, the tabs, the current page, and the settings and About windows.
 
 use std::time::Duration;
 
@@ -8,13 +8,15 @@ use eframe::egui::{
 };
 use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 
+use crate::about::AboutWindow;
 use crate::background::{self, Background, Request};
 use crate::components::{IconButton, segmented, text_size};
-use crate::editor::{Editor, EditorAction, Tool};
+use crate::editor::{Editor, EditorAction, OutputAction, Tool};
 use crate::export::Exporter;
 use crate::fonts;
 use crate::icons::Icon;
-use crate::import::Importer;
+use crate::import::{Imported, Importer};
+use crate::menubar::{self, Available, MenuAction};
 use crate::message::MessageLine;
 use crate::settings::{Closed, Settings, SettingsWindow};
 use crate::settings_file::SettingsFile;
@@ -31,7 +33,7 @@ pub const WINDOW_SIZE: Vec2 = vec2(500.0, 500.0);
 const FOCUS_DELAY: f64 = 0.15;
 /// When a new window is surely on the screen, in seconds after it was created.
 const SHOW_TIME: f64 = 0.5;
-/// How many frames the main window outlives the settings window. eframe stops handling windows
+/// How many frames the main window outlives its other windows. eframe stops handling windows
 /// once one of them is gone after closing, which would leave the other one on the screen.
 const CLOSE_FRAMES: u8 = 3;
 
@@ -54,7 +56,10 @@ pub struct App {
     pub updater: Updater,
     /// Present while the settings window is open.
     settings_window: Option<SettingsWindow>,
-    settings_focused: bool,
+    /// Present while the About window is open.
+    about_window: Option<AboutWindow>,
+    /// Whether one of these two has the focus.
+    child_focused: bool,
     /// `None` in tests, where the window can't hide.
     background: Option<Background>,
     /// The shortcut that the background was last asked to set.
@@ -106,7 +111,8 @@ impl App {
             messages: MessageLine::default(),
             updater: Updater::default(),
             settings_window: None,
-            settings_focused: false,
+            about_window: None,
+            child_focused: false,
             background,
             shortcut: None,
             hidden: true,
@@ -245,7 +251,7 @@ impl App {
                 !input.raw.dropped_files.is_empty(),
             )
         });
-        let focused = focused || self.settings_focused;
+        let focused = focused || self.child_focused;
         if dropped {
             self.focus = Focus::default();
             ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
@@ -333,6 +339,11 @@ impl App {
         }
 
         self.updater.show(ui.ctx(), self.editor.document.is_some());
+        match self.updater.take_answer() {
+            Some(Ok(text)) => self.messages.info(ui.ctx(), text),
+            Some(Err(text)) => self.messages.error(text),
+            None => {}
+        }
         if let Some(skipped) = self.updater.skipped()
             && self.settings.skipped_update.as_ref() != Some(skipped)
         {
@@ -346,6 +357,20 @@ impl App {
 
         self.add_images(ui.ctx());
         self.exporter.update(ui.ctx(), &mut self.messages);
+
+        let available = Available {
+            has_image: self.editor.document.is_some(),
+            has_selection: self.editor.selected.is_some(),
+            can_undo: self.editor.can_undo(),
+            can_redo: self.editor.can_redo(),
+            can_check_for_updates: !self.updater.is_checking() && !self.updater.is_open(),
+        };
+        let clicked = menubar::show(ui, window.min + vec2(20.0, 10.0), available);
+        // egui may lay out a frame twice, and reports clicks both times.
+        let clicked = clicked.filter(|_| ui.ctx().current_pass_index() == 0);
+        if let Some(action) = clicked.or_else(|| menubar::pressed(ui.ctx())) {
+            self.run_menu_action(action, ui.ctx(), frame);
+        }
 
         let tabs = Rect::from_min_size(
             pos2(window.center().x - 80.0, window.top() + 10.0),
@@ -363,7 +388,6 @@ impl App {
             .icon_size(20.0)
             .bare();
         let clicked = ui.put(gear, button).clicked();
-        // egui may lay out a frame twice, and reports the click both times.
         if clicked && ui.ctx().current_pass_index() == 0 {
             self.settings_window = match self.settings_window {
                 Some(_) => None,
@@ -385,14 +409,7 @@ impl App {
                 let font = self.settings.caption_font;
                 match self.editor.show(ui, area, font, can_drop(frame)) {
                     Some(EditorAction::PickImage) => self.importer.pick(ui.ctx(), frame),
-                    Some(EditorAction::Output(action)) => self.exporter.start(
-                        action,
-                        self.editor.document.as_ref(),
-                        &self.settings,
-                        ui.ctx(),
-                        frame,
-                        &mut self.messages,
-                    ),
+                    Some(EditorAction::Output(action)) => self.output(action, ui.ctx(), frame),
                     None => {}
                 }
             }
@@ -423,6 +440,8 @@ impl App {
             Some("Adding image...")
         } else if self.exporter.is_copying() {
             Some("Copying...")
+        } else if self.updater.is_checking() {
+            Some("Checking for updates...")
         } else {
             None
         };
@@ -433,7 +452,9 @@ impl App {
         if self.page == Page::Edit {
             window::expander(ui);
         }
+        self.child_focused = false;
         self.show_settings(ui.ctx());
+        self.show_about(ui.ctx());
 
         if self.updater.installed().is_some() {
             self.quit(ui.ctx());
@@ -458,15 +479,68 @@ impl App {
         }
         if self.page == Page::Edit {
             let typing = ctx.egui_wants_keyboard_input();
-            self.importer.handle_paste(ctx, &mut self.messages, typing);
+            let copied = self.editor.copied_text();
+            self.importer
+                .handle_paste(ctx, &mut self.messages, typing, copied);
         }
-        for picture in self.importer.finished(&mut self.messages) {
-            self.editor.add_image(picture);
+        for item in self.importer.finished(&mut self.messages) {
+            match item {
+                Imported::Image(picture) => self.editor.add_image(picture),
+                Imported::PastedImage(picture) => self.editor.paste_image(picture),
+                Imported::CopiedLayer => self.editor.paste_layer(),
+            }
         }
     }
 
+    fn output(&mut self, action: OutputAction, ctx: &Context, frame: &eframe::Frame) {
+        self.exporter.start(
+            action,
+            self.editor.document.as_ref(),
+            &self.settings,
+            ctx,
+            frame,
+            &mut self.messages,
+        );
+    }
+
+    fn run_menu_action(&mut self, action: MenuAction, ctx: &Context, frame: &eframe::Frame) {
+        match action {
+            MenuAction::New => self.editor.clear(),
+            MenuAction::OpenImage => self.importer.pick(ctx, frame),
+            MenuAction::Export => self.output(OutputAction::Export, ctx, frame),
+            MenuAction::Undo => self.editor.undo(),
+            MenuAction::Redo => self.editor.redo(),
+            MenuAction::Cut => self.editor.cut(ctx),
+            MenuAction::Copy => {
+                self.editor.copy(ctx);
+            }
+            MenuAction::Paste => {
+                let copied = self.editor.copied_text();
+                self.importer.paste(ctx, &mut self.messages, copied);
+            }
+            MenuAction::Delete => self.editor.delete(),
+            MenuAction::Exit => return self.quit(ctx),
+            MenuAction::CheckForUpdates => {
+                self.messages.clear();
+                return self.updater.check_now(ctx);
+            }
+            MenuAction::KeyboardShortcuts => {
+                let settings = &self.settings;
+                self.settings_window
+                    .get_or_insert_with(|| SettingsWindow::new(settings.clone()))
+                    .show_shortcuts();
+                return ctx.send_viewport_cmd_to(settings_id(), ViewportCommand::Focus);
+            }
+            MenuAction::About => {
+                self.about_window.get_or_insert_default();
+                return ctx.send_viewport_cmd_to(about_id(), ViewportCommand::Focus);
+            }
+        }
+        // Everything else changes the meme, so show it.
+        self.page = Page::Edit;
+    }
+
     fn show_settings(&mut self, ctx: &Context) {
-        self.settings_focused = false;
         let visible = self.settled && !self.hidden;
         let Some(window) = self.settings_window.as_mut().filter(|_| visible) else {
             return;
@@ -476,8 +550,7 @@ impl App {
             .with_app_id("castiel")
             .with_inner_size(SettingsWindow::SIZE)
             .with_min_inner_size(SettingsWindow::SIZE);
-        let id = ViewportId::from_hash_of("settings");
-        let closed = ctx.show_viewport_immediate(id, builder, |ui, class| {
+        let closed = ctx.show_viewport_immediate(settings_id(), builder, |ui, class| {
             if class == ViewportClass::EmbeddedWindow {
                 ui.set_min_size(SettingsWindow::SIZE);
             }
@@ -486,7 +559,7 @@ impl App {
                 let window = input.viewport();
                 (window.focused == Some(true), window.close_requested())
             });
-            self.settings_focused = focused;
+            self.child_focused |= focused;
             closed.or(by_system.then_some(Closed::Canceled))
         });
 
@@ -496,6 +569,34 @@ impl App {
         }
         if closed.is_some() {
             self.settings_window = None;
+        }
+    }
+
+    fn show_about(&mut self, ctx: &Context) {
+        let visible = self.settled && !self.hidden;
+        let Some(window) = self.about_window.as_mut().filter(|_| visible) else {
+            return;
+        };
+        let builder = ViewportBuilder::default()
+            .with_title("About Castiel")
+            .with_app_id("castiel")
+            .with_inner_size(AboutWindow::SIZE)
+            .with_min_inner_size(AboutWindow::SIZE)
+            .with_resizable(false);
+        let closed = ctx.show_viewport_immediate(about_id(), builder, |ui, class| {
+            if class == ViewportClass::EmbeddedWindow {
+                ui.set_min_size(AboutWindow::SIZE);
+            }
+            let closed = window.show(ui);
+            let (focused, by_system) = ui.input(|input| {
+                let window = input.viewport();
+                (window.focused == Some(true), window.close_requested())
+            });
+            self.child_focused |= focused;
+            closed || by_system
+        });
+        if closed {
+            self.about_window = None;
         }
     }
 
@@ -528,21 +629,37 @@ impl eframe::App for App {
         self.show(ui, frame);
     }
 
-    /// Copies text in a way that lasts when the window closes.
+    /// Copies text and images in a way that lasts when the window closes.
     #[cfg(target_os = "linux")]
     fn output_hook(&mut self, _ctx: &Context, output: &mut eframe::egui::FullOutput) {
         if self.background.is_none() {
             return;
         }
+        use eframe::egui::OutputCommand;
         output.platform_output.commands.retain(|command| {
-            let eframe::egui::OutputCommand::CopyText(text) = command else {
+            if matches!(command, OutputCommand::OpenUrl(_)) {
                 return true;
-            };
+            }
             if self.clipboard.is_none() {
                 self.clipboard = arboard::Clipboard::new().ok();
             }
-            let clipboard = self.clipboard.as_mut();
-            !clipboard.is_some_and(|clipboard| clipboard.set_text(text.as_str()).is_ok())
+            let Some(clipboard) = &mut self.clipboard else {
+                return true;
+            };
+            let copied = match command {
+                OutputCommand::CopyText(text) => clipboard.set_text(text.as_str()),
+                OutputCommand::CopyImage(image) => {
+                    let pixels = image.pixels().iter();
+                    let bytes = pixels.flat_map(|pixel| pixel.to_srgba_unmultiplied());
+                    clipboard.set_image(arboard::ImageData {
+                        width: image.width(),
+                        height: image.height(),
+                        bytes: bytes.collect(),
+                    })
+                }
+                _ => return true,
+            };
+            copied.is_err()
         });
     }
 
@@ -550,6 +667,14 @@ impl eframe::App for App {
     fn clear_color(&self, _visuals: &eframe::egui::Visuals) -> [f32; 4] {
         [0.0; 4]
     }
+}
+
+fn settings_id() -> ViewportId {
+    ViewportId::from_hash_of("settings")
+}
+
+fn about_id() -> ViewportId {
+    ViewportId::from_hash_of("about")
 }
 
 /// Whether an event comes from the keyboard, or from a shortcut such as paste.

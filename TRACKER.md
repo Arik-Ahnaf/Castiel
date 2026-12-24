@@ -141,3 +141,9 @@
 - **Files:** src/editor/history.rs, src/editor/mod.rs, src/editor/canvas.rs, src/editor/tools.rs, tests/screens.rs, AGENTS.md
 - **Verified:** `cargo test`, clippy, and fmt pass on Linux. Not tried on a desktop or on Windows.
 - **Limitations:** There are no buttons or menu entries for undo and redo yet. Deleted images stay in memory while a step can bring them back.
+
+## 2026-12-24 09:29 +06 — Menubar and About window
+- **What:** Added the File, Edit, and Help menus from the design, with Ctrl+N, Ctrl+O, Ctrl+E, and Ctrl+Q. Cut, copy, and paste work on the selected layer: the system clipboard gets its text or image, and pasting that brings back the whole layer. "Check for updates" always answers, also for a skipped version or with auto update off. "Keyboard shortcuts" opens the settings at the Editor section, as the design links it. The About window follows the design.
+- **Files:** src/menubar.rs, src/about.rs, src/app.rs, src/components/menu.rs, src/editor/mod.rs, src/import.rs, src/update/mod.rs, assets/icons/, tests/screens.rs, AGENTS.md
+- **Verified:** `cargo test` (also the ignored screen tests), clippy, and fmt pass on Linux. The three menus and the About window were compared with the design in rendered screens. Not tried on a desktop or with the real clipboard, and the Windows build was not checked.
+- **Limitations:** "Save project" is grayed out, because version 1 has no project files.

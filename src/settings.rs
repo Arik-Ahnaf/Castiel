@@ -205,6 +205,11 @@ impl SettingsWindow {
         }
     }
 
+    /// Scrolls to the settings for shortcuts.
+    pub fn show_shortcuts(&mut self) {
+        self.jump_to = Some(Section::Editor);
+    }
+
     /// Ends recording because the current shortcut was pressed, which the system keeps for
     /// itself.
     pub fn stop_recording(&mut self) {

@@ -22,7 +22,7 @@ pub use color_button::color_button;
 pub use dropdown::Dropdown;
 pub use icon_button::{Glyph, IconButton};
 pub use layer_row::{LayerRow, LayerRowResponse};
-pub use menu::{context_menu, menu_divider, menu_item};
+pub use menu::{context_menu, dropdown_menu, menu_divider, menu_item, shortcut_item};
 pub use panel::{Side, dashed_box, docked_panel};
 pub use section::{labeled, labeled_toggle, section_header};
 pub use segmented::segmented;
