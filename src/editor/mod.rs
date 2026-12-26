@@ -7,6 +7,7 @@ mod layers;
 mod picture;
 mod raster;
 mod render;
+mod shape;
 mod toolbar;
 mod tools;
 mod zoom;
@@ -30,6 +31,7 @@ use document::ImageSource;
 pub use document::{CanvasAlign, Document, Layer, LayerAction, LayerId, LayerKind, TextAlign};
 pub use picture::{Picture, PictureError, check_size};
 pub use render::Snapshot;
+pub use shape::{ShapeKind, ShapeStyle};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tool {
@@ -40,6 +42,15 @@ pub enum Tool {
     Resize,
     /// Click on the canvas to add text there.
     Text,
+    /// Drag on the canvas to draw a shape, or click to add a small one.
+    Shape,
+}
+
+impl Tool {
+    /// Whether it adds layers to the canvas, until Esc is pressed.
+    pub fn adds_layers(self) -> bool {
+        matches!(self, Self::Text | Self::Shape)
+    }
 }
 
 /// What the app has to do after a click in the editor.
@@ -66,6 +77,8 @@ pub struct Editor {
     /// The alignments used last, which the toolbar offers first.
     last_text_align: TextAlign,
     last_canvas_align: CanvasAlign,
+    /// What the next shape looks like.
+    shape_style: ShapeStyle,
     /// The text layer being typed in.
     editing: Option<LayerId>,
     /// Whether to select all of its text when the typing starts.
@@ -92,11 +105,12 @@ impl CopiedLayer {
                 ImageSource::Picture(picture) => Some(picture),
                 ImageSource::Bundled { .. } => None,
             },
-            LayerKind::Text(_) => None,
+            LayerKind::Text(_) | LayerKind::Shape(_) => None,
         }
     }
 
-    /// The text on the clipboard. The sample image and empty texts use their name.
+    /// The text on the clipboard. The sample image, empty texts, and shapes use
+    /// their name.
     fn text(&self) -> Option<&str> {
         match &self.layer.kind {
             LayerKind::Text(text) if !text.text.trim().is_empty() => Some(&text.text),
@@ -332,11 +346,16 @@ impl Editor {
         }
     }
 
-    /// The text tool needs a canvas to click on.
-    fn pick_text_tool(&mut self) {
-        if self.document.is_some() {
-            self.tool = Tool::Text;
+    /// The tools that add layers need a canvas to click on.
+    fn pick_tool(&mut self, tool: Tool) {
+        if tool.adds_layers() && self.document.is_none() {
+            return;
         }
+        if tool == Tool::Shape {
+            // The toolbar is about the next shape, until there is one.
+            self.select(None);
+        }
+        self.tool = tool;
     }
 
     /// Adds a text layer centered on `center` and starts typing over its text. Goes back to
@@ -348,6 +367,14 @@ impl Editor {
             self.selected = Some(id);
             self.editing = Some(id);
             self.select_all = true;
+        }
+    }
+
+    /// Adds a shape and selects it. The shape tool stays, to draw more of them.
+    fn add_shape(&mut self, rect: Rect) {
+        if let Some(document) = &mut self.document {
+            let id = document.add_shape(self.shape_style, rect);
+            self.select(Some(id));
         }
     }
 
@@ -399,15 +426,16 @@ impl Editor {
         let command = modifiers.matches_exact(Modifiers::COMMAND);
         let command_shift = modifiers.matches_exact(Modifiers::COMMAND | Modifiers::SHIFT);
         match key {
-            Key::Escape if self.tool == Tool::Text => self.tool = Tool::Select,
+            Key::Escape if self.tool.adds_layers() => self.tool = Tool::Select,
             Key::Delete => self.delete(),
             // The pointer may be in the middle of a change, which has to end first.
             Key::Z if command && !pointer_down => self.undo(),
             Key::Z if command_shift && !pointer_down => self.redo(),
             Key::Y if command && !pointer_down => self.redo(),
-            Key::V if plain && !pointer_down => self.tool = Tool::Select,
-            Key::R if plain && !pointer_down => self.tool = Tool::Resize,
-            Key::T if plain && !pointer_down => self.pick_text_tool(),
+            Key::V if plain && !pointer_down => self.pick_tool(Tool::Select),
+            Key::R if plain && !pointer_down => self.pick_tool(Tool::Resize),
+            Key::T if plain && !pointer_down => self.pick_tool(Tool::Text),
+            Key::S if plain && !pointer_down => self.pick_tool(Tool::Shape),
             _ => {
                 if let Some(offset) = nudge_offset(key, modifiers)
                     && let (Some(id), Some(document)) = (self.selected, &mut self.document)

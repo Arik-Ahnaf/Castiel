@@ -3,7 +3,9 @@
 use castiel::App;
 use castiel::about::AboutWindow;
 use castiel::background::Background;
-use castiel::editor::{Document, Editor, EditorAction, LayerKind, Snapshot, TextAlign, Tool};
+use castiel::editor::{
+    Document, Editor, EditorAction, LayerKind, ShapeKind, ShapeStyle, Snapshot, TextAlign, Tool,
+};
 use castiel::fonts::FontChoice;
 use castiel::settings::{Settings, SettingsWindow};
 use castiel::settings_file::SettingsFile;
@@ -188,6 +190,197 @@ fn t_picks_the_text_tool_and_the_text_can_be_typed_in() {
     assert_eq!(layer_count(&harness), 4);
 }
 
+fn top_shape(harness: &AppHarness) -> ShapeStyle {
+    let document = harness.state().editor.document.as_ref().unwrap();
+    let LayerKind::Shape(shape) = &document.layers().last().unwrap().kind else {
+        panic!("expected a shape");
+    };
+    shape.style
+}
+
+/// The demo canvas is shown at full size, with its corner at (70, 110).
+fn on_screen(x: f32, y: f32) -> Pos2 {
+    pos2(70.0 + x, 110.0 + y)
+}
+
+#[test]
+fn shapes_need_an_image_first() {
+    let mut harness = app(false);
+    harness.key_press(Key::S);
+    harness.run();
+    assert_eq!(harness.state().editor.tool, Tool::Select);
+}
+
+#[test]
+fn the_shape_tool_draws_shapes_until_it_is_left() {
+    let mut harness = app(true);
+    harness.get_by_label("Add shapes (S)").click();
+    harness.run();
+    assert_eq!(harness.state().editor.tool, Tool::Shape);
+    harness.hover_at(on_screen(60.0, 100.0));
+    harness.run();
+    assert_eq!(cursor(&harness), CursorIcon::Crosshair);
+
+    harness.get_by_label("Star").click();
+    harness.run();
+    drag(
+        &mut harness,
+        on_screen(60.0, 100.0),
+        on_screen(160.0, 180.0),
+    );
+    assert_eq!(layer_count(&harness), 4);
+    assert_eq!(selected_name(&harness).as_deref(), Some("Star"));
+    assert_eq!(top_shape(&harness).kind, ShapeKind::Star);
+    let drawn = Rect::from_min_max(pos2(60.0, 100.0), pos2(160.0, 180.0));
+    assert_eq!(top_layer_rect(&harness), drawn);
+
+    // The tool moves and resizes the new shape, and draws everywhere else.
+    drag(
+        &mut harness,
+        on_screen(110.0, 140.0),
+        on_screen(120.0, 150.0),
+    );
+    let moved = drawn.translate(Vec2::splat(10.0));
+    assert_eq!(top_layer_rect(&harness), moved);
+    drag(
+        &mut harness,
+        on_screen(170.0, 190.0),
+        on_screen(150.0, 210.0),
+    );
+    let resized = Rect::from_min_max(moved.min, pos2(150.0, 210.0));
+    assert_eq!(top_layer_rect(&harness), resized);
+    assert_eq!(layer_count(&harness), 4);
+    drag(&mut harness, on_screen(200.0, 60.0), on_screen(230.0, 90.0));
+    assert_eq!(selected_name(&harness).as_deref(), Some("Star 2"));
+
+    // Drawing is one step each.
+    undo(&mut harness);
+    assert_eq!(layer_count(&harness), 4);
+    redo(&mut harness);
+    assert_eq!(layer_count(&harness), 5);
+
+    harness.key_press(Key::Escape);
+    harness.run();
+    assert_eq!(harness.state().editor.tool, Tool::Select);
+    drag(&mut harness, on_screen(20.0, 90.0), on_screen(30.0, 95.0));
+    assert_eq!(layer_count(&harness), 5);
+}
+
+#[test]
+fn a_click_adds_a_small_shape_and_the_toolbar_changes_it() {
+    let mut harness = app(true);
+    harness.key_press(Key::S);
+    harness.run();
+    click(&mut harness, on_screen(100.0, 150.0));
+    let rect = Rect::from_center_size(pos2(100.0, 150.0), Vec2::splat(44.0));
+    assert_eq!(top_layer_rect(&harness), rect);
+    assert_eq!(selected_name(&harness).as_deref(), Some("Circle"));
+    // Another click on it adds nothing.
+    click(&mut harness, on_screen(100.0, 150.0));
+    assert_eq!(layer_count(&harness), 4);
+
+    harness.get_by_label("Triangle").click();
+    harness.run();
+    assert_eq!(selected_name(&harness).as_deref(), Some("Triangle"));
+    assert_eq!(top_shape(&harness).kind, ShapeKind::Triangle);
+    assert_eq!(top_layer_rect(&harness), rect);
+
+    // The click that closes the color picker adds nothing.
+    harness.get_by_label("Fill color").click();
+    harness.run();
+    harness.get_by_label("Hex code").click();
+    harness.run_steps(4);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    type_text(&mut harness, "FF0000");
+    harness.run_steps(4);
+    assert_eq!(top_shape(&harness).fill, Color32::RED);
+    click(&mut harness, on_screen(20.0, 280.0));
+    assert_eq!(layer_count(&harness), 4);
+
+    // The next shape looks the same.
+    click(&mut harness, on_screen(200.0, 220.0));
+    assert_eq!(layer_count(&harness), 5);
+    assert_eq!(selected_name(&harness).as_deref(), Some("Triangle 2"));
+    assert_eq!(top_shape(&harness).fill, Color32::RED);
+}
+
+#[test]
+fn shift_draws_and_resizes_evenly() {
+    let mut harness = app(true);
+    harness.key_press(Key::S);
+    harness.run();
+    let shift_drag = |harness: &mut AppHarness, from, to| {
+        harness.event(Event::ModifiersChanged(Modifiers::SHIFT));
+        drag(harness, from, to);
+        harness.event(Event::ModifiersChanged(Modifiers::NONE));
+        harness.run();
+    };
+    shift_drag(
+        &mut harness,
+        on_screen(60.0, 100.0),
+        on_screen(120.0, 130.0),
+    );
+    let rect = Rect::from_min_size(pos2(60.0, 100.0), Vec2::splat(60.0));
+    assert_eq!(top_layer_rect(&harness), rect);
+    shift_drag(
+        &mut harness,
+        on_screen(120.0, 160.0),
+        on_screen(150.0, 190.0),
+    );
+    let size = top_layer_rect(&harness).size();
+    assert!((size - Vec2::splat(90.0)).length() < 0.01, "{size:?}");
+}
+
+/// Writes the shape tool to `target/screens`, to compare it with the design.
+#[test]
+#[ignore = "needs a graphics driver"]
+fn render_shapes() {
+    let mut harness = app(true);
+    harness.key_press(Key::S);
+    harness.run();
+    drag(
+        &mut harness,
+        on_screen(210.0, 80.0),
+        on_screen(254.0, 124.0),
+    );
+    harness.remove_cursor();
+    harness.run();
+    std::fs::create_dir_all("target/screens").unwrap();
+    let image = harness.render().unwrap();
+    image.save("target/screens/shape-tool.png").unwrap();
+
+    // Every shape, as drawn, flat, high, small, turned, and see-through.
+    let mut document = Document::new(Vec2::new(620.0, 440.0));
+    let kinds = [
+        ShapeKind::Circle,
+        ShapeKind::Rectangle,
+        ShapeKind::Triangle,
+        ShapeKind::Star,
+    ];
+    for (row, kind) in kinds.into_iter().enumerate() {
+        let style = ShapeStyle {
+            kind,
+            ..Default::default()
+        };
+        let top = 10.0 + 108.0 * row as f32;
+        for (left, size, rotation, opacity) in [
+            (10.0, Vec2::new(100.0, 100.0), 0.0, 100.0),
+            (120.0, Vec2::new(150.0, 30.0), 0.0, 100.0),
+            (280.0, Vec2::new(30.0, 100.0), 0.0, 100.0),
+            (330.0, Vec2::new(12.0, 12.0), 0.0, 100.0),
+            (370.0, Vec2::new(90.0, 60.0), 30.0, 100.0),
+            (490.0, Vec2::new(100.0, 100.0), 0.0, 40.0),
+        ] {
+            let id = document.add_shape(style, Rect::from_min_size(pos2(left, top), size));
+            let layer = document.layer_mut(id).unwrap();
+            layer.rotation = rotation;
+            layer.opacity = opacity;
+        }
+    }
+    let image = Snapshot::new(&harness.ctx, &document).render().unwrap();
+    image.save("target/screens/shapes.png").unwrap();
+}
+
 fn top_layer_rect(harness: &AppHarness) -> Rect {
     let document = harness.state().editor.document.as_ref().unwrap();
     document.layers().last().unwrap().rect
@@ -258,7 +451,7 @@ fn top_text(harness: &AppHarness) -> castiel::editor::Layer {
 fn text_and_size(harness: &AppHarness) -> (String, f32) {
     match top_text(harness).kind {
         LayerKind::Text(text) => (text.text, text.size),
-        LayerKind::Image(_) => panic!("expected text"),
+        _ => panic!("expected text"),
     }
 }
 
@@ -926,7 +1119,7 @@ fn outline(harness: &AppHarness) -> Color32 {
     let layer = editor.document.as_ref().unwrap().layers().last().unwrap();
     match &layer.kind {
         LayerKind::Text(text) => text.outline,
-        LayerKind::Image(_) => panic!("the demo's top layer is text"),
+        _ => panic!("the demo's top layer is text"),
     }
 }
 
@@ -986,7 +1179,7 @@ fn text_align(harness: &AppHarness) -> TextAlign {
     let layer = editor.document.as_ref().unwrap().layers().last().unwrap();
     match &layer.kind {
         LayerKind::Text(text) => text.align,
-        LayerKind::Image(_) => panic!("the demo's top layer is text"),
+        _ => panic!("the demo's top layer is text"),
     }
 }
 
@@ -1556,6 +1749,23 @@ fn the_exported_image_matches_the_preview() {
     let editor = &mut harness.state_mut().editor;
     editor.selected = None;
     let document = editor.document.as_mut().unwrap();
+    // See-through, turned shapes at the bottom.
+    for (kind, left) in [
+        (ShapeKind::Circle, 10.0),
+        (ShapeKind::Rectangle, 70.0),
+        (ShapeKind::Triangle, 130.0),
+        (ShapeKind::Star, 190.0),
+    ] {
+        let style = ShapeStyle {
+            kind,
+            ..Default::default()
+        };
+        let rect = Rect::from_min_size(pos2(left, 240.0), Vec2::new(60.0, 45.0));
+        let id = document.add_shape(style, rect);
+        let layer = document.layer_mut(id).unwrap();
+        layer.rotation = 20.0;
+        layer.opacity = 70.0;
+    }
     let ids: Vec<_> = document.layers().iter().map(|layer| layer.id).collect();
     // A see-through, turned and flipped image over the first caption.
     let copy = document.apply(ids[0], castiel::editor::LayerAction::Duplicate);

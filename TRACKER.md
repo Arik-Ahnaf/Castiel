@@ -177,3 +177,9 @@
 - **Files:** src/editor/canvas.rs, src/editor/document.rs, src/editor/render.rs, src/editor/toolbar.rs, tests/screens.rs
 - **Verified:** `cargo test`, clippy, and fmt pass on Linux, as does the test that compares the preview with the exported image. Screens of fitted, pulled, and rotated boxes were checked by eye. Not tried with a real mouse; the Windows build is unchecked.
 - **Limitations:** Text is typed in a level field, also in a rotated box. A box with a set width can only fit its text again through undo. `render_screens` was not run to the end, because the graphics card was out of memory.
+
+## 2026-12-26 10:12 +06 — Shape tool
+- **What:** Added the shape tool (`S`) with circles, rectangles, triangles, and stars, and the toolbar from the design. Dragging draws a shape, a click adds a small one, and Shift keeps the sides even. The tool stays active, as in the design: it moves and resizes the selected shape and draws everywhere else. The toolbar changes the selected shape, and the next one looks the same. Shapes are drawn as one mesh of rings, so that the outline doesn't show through see-through ones.
+- **Files:** src/editor/shape.rs, src/editor/canvas.rs, src/editor/document.rs, src/editor/toolbar.rs, assets/icons/, tests/screens.rs, AGENTS.md
+- **Verified:** `cargo test`, clippy, and fmt pass on Linux, as does the test that compares the preview with the exported image. The rendered shape tool was compared by eye with the values in the design's autosave, because the star button was not in the saved file yet. Not tried with a real mouse; the Windows build is unchecked.
+- **Limitations:** The design's toolbar for shapes has no outline width, rotation, opacity, or alignment, so there are no controls for them.

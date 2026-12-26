@@ -20,7 +20,7 @@ use image::RgbImage;
 
 use super::document::{ImageLayer, ImageSource, TextAlign, TextLayer, rotate};
 use super::picture::MAX_SIDE;
-use super::{Document, Layer, LayerKind, raster};
+use super::{Document, Layer, LayerKind, raster, shape};
 
 /// The largest texture used for export. No graphics card is involved, so this only
 /// limits how much memory the letters can take.
@@ -193,6 +193,10 @@ pub fn paint_layer(painter: &Painter, layer: &Layer, view: View) -> Result<(), I
             Ok(())
         }
         LayerKind::Image(image) => paint_image(&painter, layer, image, view),
+        LayerKind::Shape(shape) => {
+            shape::paint(&painter, layer, shape, view);
+            Ok(())
+        }
     }
 }
 
@@ -390,7 +394,7 @@ fn text_format(text: &TextLayer, size: f32) -> TextFormat {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::LayerAction;
+    use crate::editor::{LayerAction, ShapeKind, ShapeStyle};
     use crate::fonts::FontChoice;
 
     fn render(document: &Document) -> RgbImage {
@@ -429,6 +433,40 @@ mod tests {
         let pixel = half.get_pixel(100, 150).0;
         for (value, expected) in pixel.into_iter().zip([0xE6_u8, 0xE2, 0xFB]) {
             assert!(value.abs_diff(expected) <= 1, "{pixel:?}");
+        }
+    }
+
+    #[test]
+    fn shapes_are_exported_with_an_outline_inside_their_box() {
+        let mut document = Document::new(Vec2::splat(270.0));
+        let rect = Rect::from_min_max(pos2(50.0, 60.0), pos2(150.0, 200.0));
+        let style = ShapeStyle {
+            kind: ShapeKind::Rectangle,
+            ..Default::default()
+        };
+        let id = document.add_shape(style, rect);
+        let image = render(&document);
+        let (fill, outline) = ([0xFC, 0xEB, 0xB0], [0x3F, 0x38, 0x57]);
+        for (x, expected) in [
+            (49, [255; 3]),
+            (50, outline),
+            (52, outline),
+            (53, fill),
+            (100, fill),
+            (146, fill),
+            (147, outline),
+            (149, outline),
+            (150, [255; 3]),
+        ] {
+            assert_eq!(image.get_pixel(x, 100).0, expected, "{x}");
+        }
+
+        // The outline doesn't show through a see-through shape.
+        document.layer_mut(id).unwrap().opacity = 50.0;
+        let pixel = render(&document).get_pixel(100, 130).0;
+        for (value, color) in pixel.into_iter().zip(fill) {
+            let expected = (f32::from(color) + 255.0) / 2.0;
+            assert!((f32::from(value) - expected).abs() <= 1.0, "{pixel:?}");
         }
     }
 
