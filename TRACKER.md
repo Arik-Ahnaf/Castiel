@@ -178,6 +178,12 @@
 - **Verified:** `cargo test`, clippy, and fmt pass on Linux, as does the test that compares the preview with the exported image. Screens of fitted, pulled, and rotated boxes were checked by eye. Not tried with a real mouse; the Windows build is unchecked.
 - **Limitations:** Text is typed in a level field, also in a rotated box. A box with a set width can only fit its text again through undo. `render_screens` was not run to the end, because the graphics card was out of memory.
 
+## 2026-12-25 00:43 +06 — Version 1.2.0
+- **What:** Set the version to 1.2.0 and tagged it. The draft release has the Arch package and the AppImage, built and signed by hand, and the Windows installer, built and signed by the workflow.
+- **Files:** Cargo.toml, Cargo.lock, packaging/linux/PKGBUILD
+- **Verified:** `cargo test`, clippy, and fmt pass on Linux; tests and clippy pass in the workflow on Windows Server 2025, which also installed, updated, and uninstalled the installer. This is the first time that the Windows build of the canvas size, zoom, and text box changes was compiled. All three files, downloaded again from the draft, match the public key in the app.
+- **Limitations:** None of the 1.2.0 files was opened on a real desktop, and an update from 1.1.0 was not tried.
+
 ## 2026-12-26 10:12 +06 — Shape tool
 - **What:** Added the shape tool (`S`) with circles, rectangles, triangles, and stars, and the toolbar from the design: shape, colors, outline width, and opacity. Dragging draws a shape, a click adds a small one, and Shift keeps the sides even. The tool stays active, as in the design: it moves and resizes the selected shape and draws everywhere else. The toolbar changes the selected shape, and the next one looks the same. Shapes are drawn as one mesh of rings, so that the outline doesn't show through see-through ones.
 - **Files:** src/editor/shape.rs, src/editor/canvas.rs, src/editor/document.rs, src/editor/toolbar.rs, assets/icons/, tests/screens.rs, AGENTS.md
