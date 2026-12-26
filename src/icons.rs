@@ -25,6 +25,7 @@ icons! {
     ArrowPointer => "arrow-pointer",
     Bold => "bold",
     Check => "check",
+    Circle => "circle",
     CircleInfo => "circle-info",
     Copy => "copy",
     Crop => "crop",
@@ -69,8 +70,11 @@ icons! {
     RotateLeft => "rotate-left",
     RotateRight => "rotate-right",
     Scissors => "scissors",
+    Shapes => "shapes",
     Sliders => "sliders",
+    Square => "square",
     SquareXTwitter => "square-x-twitter",
+    Star => "star",
     Tag => "tag",
     Text => "text",
     TextAlignCenter => "text-align-center",
@@ -79,6 +83,7 @@ icons! {
     TextAlignRight => "text-align-right",
     Thumbtack => "thumbtack",
     Trash => "trash",
+    Triangle => "triangle",
 }
 
 impl Icon {

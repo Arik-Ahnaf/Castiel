@@ -12,7 +12,7 @@ use crate::about::AboutWindow;
 use crate::background::{self, Background, Request};
 use crate::canvas_size::{CanvasSizeDialog, Choice};
 use crate::components::{IconButton, segmented, text_size};
-use crate::editor::{Editor, EditorAction, OutputAction, Tool};
+use crate::editor::{Editor, EditorAction, OutputAction};
 use crate::export::Exporter;
 use crate::fonts;
 use crate::icons::Icon;
@@ -385,9 +385,9 @@ impl App {
         self.window_size = window.size() * ui.ctx().zoom_factor();
         window::background(ui);
 
-        let leaves_text_tool = self.page == Page::Edit && self.editor.tool == Tool::Text;
+        let leaves_tool = self.page == Page::Edit && self.editor.tool.adds_layers();
         let has_dialog = self.updater.is_open() || self.canvas_size.is_some();
-        if self.escape.pressed(ui.ctx()) && !leaves_text_tool && !has_dialog {
+        if self.escape.pressed(ui.ctx()) && !leaves_tool && !has_dialog {
             self.hide(ui.ctx());
         }
 

@@ -94,6 +94,7 @@ fn rows(editor: &mut Editor, ui: &mut Ui) {
         let icon = match layer.kind {
             LayerKind::Text(_) => Icon::Text,
             LayerKind::Image(_) => Icon::Image,
+            LayerKind::Shape(_) => Icon::Shapes,
         };
         let response = ui
             .push_id(layer.id, |ui| {

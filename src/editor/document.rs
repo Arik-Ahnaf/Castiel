@@ -4,10 +4,14 @@ use std::sync::Arc;
 
 use eframe::egui::{Color32, Pos2, Rect, Vec2, pos2, vec2};
 
-use super::Picture;
+use super::shape::{ShapeKind, ShapeLayer};
+use super::{Picture, ShapeStyle};
 use crate::fonts::FontChoice;
 
 pub type LayerId = u64;
+
+/// The shortest side of an image or shape, so that it can still be grabbed.
+const MIN_SIDE: f32 = 8.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Document {
@@ -36,6 +40,7 @@ pub struct Layer {
 pub enum LayerKind {
     Text(TextLayer),
     Image(ImageLayer),
+    Shape(ShapeLayer),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -133,6 +138,14 @@ impl Layer {
         self.rect.contains(self.to_local(point))
     }
 
+    /// Like [`Self::contains`], but leaves out the empty corners around a shape.
+    pub fn hit(&self, point: Pos2) -> bool {
+        match &self.kind {
+            LayerKind::Shape(shape) => shape.style.kind.contains(self.rect, self.to_local(point)),
+            LayerKind::Text(_) | LayerKind::Image(_) => self.contains(point),
+        }
+    }
+
     /// The corners as they appear on the canvas, clockwise from the top left.
     pub fn corners(&self) -> [Pos2; 4] {
         [
@@ -181,33 +194,36 @@ impl Layer {
         self.set_size(vec2(width, height), vec2(x, 0.0));
     }
 
-    /// Moves sides of a text box by `offset` on the canvas, and keeps the size of the letters.
+    /// Moves sides of a shape or text box by `offset` on the canvas, and keeps the size of the
+    /// letters.
     /// `sides` has -1 for the left or top side, 1 for the right or bottom one, and 0 for none.
-    /// The box never gets smaller than its text, see [`Self::fit_text`] for `needed`.
+    /// A text box never gets smaller than its text, see [`Self::fit_text`] for `needed`.
     pub fn stretch(&mut self, sides: Vec2, offset: Vec2, needed: impl Fn(&TextLayer, f32) -> Vec2) {
         let offset = eframe::emath::Rot2::from_angle(-self.radians()) * offset;
         let mut size = self.rect.size() + sides * offset;
-        let LayerKind::Text(text) = &mut self.kind else {
-            return;
-        };
-        if sides.x != 0.0 {
-            size.x = size.x.max(text.min_width());
-            text.fit_width = None;
+        match &mut self.kind {
+            LayerKind::Text(text) => {
+                if sides.x != 0.0 {
+                    size.x = size.x.max(text.min_width());
+                    text.fit_width = None;
+                }
+                if sides.y != 0.0 {
+                    text.min_height = size.y.max(0.0);
+                }
+                size.y = needed(text, text.fit_width.unwrap_or(size.x))
+                    .y
+                    .max(text.min_height);
+            }
+            LayerKind::Shape(_) => size = size.max(Vec2::splat(MIN_SIDE)),
+            LayerKind::Image(_) => return,
         }
-        if sides.y != 0.0 {
-            text.min_height = size.y.max(0.0);
-        }
-        size.y = needed(text, text.fit_width.unwrap_or(size.x))
-            .y
-            .max(text.min_height);
         let anchor = |side: f32| if side < 0.0 { 1.0 } else { 0.0 };
         self.set_size(size, vec2(anchor(sides.x), anchor(sides.y)));
     }
 
-    /// Scales an image so that `corner` follows `pointer`. The opposite corner stays where
+    /// Scales an image or shape so that `corner` follows `pointer`. The opposite corner stays where
     /// it is.
     pub fn resize(&mut self, corner: usize, pointer: Pos2) {
-        const MIN_SIDE: f32 = 8.0;
         let anchor = self.corners()[(corner + 2) % 4];
         let to_corner = self.corners()[corner] - anchor;
         // Project the pointer on the diagonal, which keeps the proportions.
@@ -217,6 +233,18 @@ impl Layer {
         self.rect =
             Rect::from_center_size(anchor + to_corner * scale / 2.0, self.rect.size() * scale);
     }
+}
+
+/// The box of a shape that is drawn from `start` to `end`, with equal sides if it is `even`.
+pub fn drawn_rect(start: Pos2, end: Pos2, even: bool) -> Rect {
+    let offset = end - start;
+    let mut size = offset.abs().max(Vec2::splat(MIN_SIDE));
+    if even {
+        size = Vec2::splat(size.max_elem());
+    }
+    let direction = |offset: f32| if offset < 0.0 { -1.0 } else { 1.0 };
+    let size = size * vec2(direction(offset.x), direction(offset.y));
+    Rect::from_two_pos(start, start + size)
 }
 
 pub fn rotate(point: Pos2, center: Pos2, radians: f32) -> Pos2 {
@@ -273,7 +301,7 @@ impl Document {
         self.layers
             .iter()
             .rev()
-            .find(|layer| layer.visible && layer.contains(point))
+            .find(|layer| layer.visible && layer.hit(point))
             .map(|layer| layer.id)
     }
 
@@ -293,25 +321,64 @@ impl Document {
         id
     }
 
-    /// Adds an image in the center, made smaller if it is larger than the canvas.
-    pub fn add_image(&mut self, picture: Arc<Picture>) -> LayerId {
-        let size = picture.size();
-        let scale = (self.size / size).min_elem().min(1.0);
-        let rect = Rect::from_center_size((self.size / 2.0).to_pos2(), size * scale);
+    /// `base`, with a number if there already is a layer with that name.
+    fn free_name(&self, base: &str) -> String {
         let numbers = self.layers.iter().filter_map(|layer| {
-            let rest = layer.name.strip_prefix("Image")?;
+            let rest = layer.name.strip_prefix(base)?;
             if rest.is_empty() {
                 Some(1)
             } else {
                 rest.strip_prefix(' ')?.parse::<u32>().ok()
             }
         });
-        let name = match numbers.max() {
-            Some(number) => format!("Image {}", number.saturating_add(1)),
-            None => "Image".to_owned(),
-        };
+        match numbers.max() {
+            Some(number) => format!("{base} {}", number.saturating_add(1)),
+            None => base.to_owned(),
+        }
+    }
+
+    /// Adds a shape. Its outline fits the size of the canvas.
+    pub fn add_shape(&mut self, style: ShapeStyle, rect: Rect) -> LayerId {
         self.add(
-            name,
+            self.free_name(style.kind.name()),
+            rect,
+            LayerKind::Shape(ShapeLayer {
+                style,
+                outline_width: self.shape_outline_width(),
+            }),
+        )
+    }
+
+    /// The width of a new shape's outline, in whole pixels like in the toolbar.
+    pub fn shape_outline_width(&self) -> f32 {
+        (self.size.min_elem() * 3.0 / 270.0).round().max(1.0)
+    }
+
+    /// The box of a shape that is added with a single click on `center`.
+    pub fn new_shape_rect(&self, center: Pos2) -> Rect {
+        let side = (self.size.min_elem() * 44.0 / 270.0).max(MIN_SIDE);
+        Rect::from_center_size(center, Vec2::splat(side))
+    }
+
+    /// Turns a shape into another one, in the same box.
+    pub fn set_shape_kind(&mut self, id: LayerId, kind: ShapeKind) {
+        let name = self.free_name(kind.name());
+        if let Some(layer) = self.layer_mut(id)
+            && let LayerKind::Shape(shape) = &mut layer.kind
+            && shape.style.kind != kind
+        {
+            shape.style.kind = kind;
+            layer.name = name;
+        }
+    }
+
+    /// Adds an image in the center, made smaller if it is larger than the canvas.
+    pub fn add_image(&mut self, picture: Arc<Picture>) -> LayerId {
+        let size = picture.size();
+        let scale = (self.size / size).min_elem().min(1.0);
+        let rect = Rect::from_center_size((self.size / 2.0).to_pos2(), size * scale);
+        self.add(
+            self.free_name("Image"),
             rect,
             LayerKind::Image(ImageLayer {
                 source: ImageSource::Picture(picture),
@@ -617,6 +684,50 @@ mod tests {
         assert!((layer.corners()[0] - before[0]).length() < 0.01);
         assert!((layer.corners()[1] - before[1]).length() < 0.01);
         assert!((layer.rect.height() - 80.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn shapes_are_named_and_hit_like_they_look() {
+        let mut document = Document::demo();
+        let rect = Rect::from_min_size(pos2(100.0, 100.0), Vec2::splat(60.0));
+        let id = document.add_shape(ShapeStyle::default(), rect);
+        document.add_shape(ShapeStyle::default(), rect.translate(vec2(90.0, 0.0)));
+        assert_eq!(names(&document)[3..], ["Circle", "Circle 2"]);
+        assert_eq!(document.layer_at(rect.center()), Some(id));
+        let corner = rect.min + vec2(3.0, 3.0);
+        assert_eq!(document.layer_at(corner), Some(1));
+
+        document.set_shape_kind(id, ShapeKind::Rectangle);
+        assert_eq!(names(&document)[3..], ["Rectangle", "Circle 2"]);
+        assert_eq!(document.layer_at(corner), Some(id));
+        document.set_shape_kind(id, ShapeKind::Rectangle);
+        assert_eq!(names(&document)[3], "Rectangle");
+    }
+
+    #[test]
+    fn shapes_are_drawn_in_every_direction() {
+        let start = pos2(50.0, 50.0);
+        let rect = drawn_rect(start, pos2(20.0, 90.0), false);
+        assert_eq!(rect, Rect::from_min_max(pos2(20.0, 50.0), pos2(50.0, 90.0)));
+        let rect = drawn_rect(start, pos2(20.0, 90.0), true);
+        assert_eq!(rect, Rect::from_min_max(pos2(10.0, 50.0), pos2(50.0, 90.0)));
+        // A flat one can still be grabbed.
+        let rect = drawn_rect(start, pos2(90.0, 50.0), false);
+        assert_eq!(rect.size(), vec2(40.0, MIN_SIDE));
+    }
+
+    #[test]
+    fn stretching_a_shape_keeps_the_other_corner() {
+        let mut document = Document::demo();
+        let rect = Rect::from_min_size(pos2(100.0, 100.0), Vec2::splat(60.0));
+        let id = document.add_shape(ShapeStyle::default(), rect);
+        let layer = document.layer_mut(id).unwrap();
+        let needed = |_: &TextLayer, _: f32| panic!("a shape has no text");
+        layer.stretch(vec2(1.0, 1.0), vec2(30.0, -20.0), needed);
+        assert_eq!(layer.rect, Rect::from_min_size(rect.min, vec2(90.0, 40.0)));
+        layer.stretch(vec2(-1.0, 0.0), vec2(500.0, 0.0), needed);
+        assert_eq!(layer.rect.size(), vec2(MIN_SIDE, 40.0));
+        assert_eq!(layer.rect.right(), 190.0);
     }
 
     #[test]
