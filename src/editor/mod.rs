@@ -24,6 +24,8 @@ use crate::fonts::FontChoice;
 use crate::icons::Icon;
 use crate::theme::Theme;
 
+use shape::NextShape;
+
 use history::{History, Version};
 use zoom::Zoom;
 
@@ -78,7 +80,7 @@ pub struct Editor {
     last_text_align: TextAlign,
     last_canvas_align: CanvasAlign,
     /// What the next shape looks like.
-    shape_style: ShapeStyle,
+    next_shape: NextShape,
     /// The text layer being typed in.
     editing: Option<LayerId>,
     /// Whether to select all of its text when the typing starts.
@@ -373,7 +375,14 @@ impl Editor {
     /// Adds a shape and selects it. The shape tool stays, to draw more of them.
     fn add_shape(&mut self, rect: Rect) {
         if let Some(document) = &mut self.document {
-            let id = document.add_shape(self.shape_style, rect);
+            let next = self.next_shape;
+            let id = document.add_shape(next.style, rect);
+            if let Some(layer) = document.layer_mut(id)
+                && let LayerKind::Shape(shape) = &mut layer.kind
+            {
+                shape.outline_width = next.outline_width.unwrap_or(shape.outline_width);
+                layer.opacity = next.opacity.unwrap_or(layer.opacity);
+            }
             self.select(Some(id));
         }
     }

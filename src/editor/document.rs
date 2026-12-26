@@ -344,9 +344,14 @@ impl Document {
             rect,
             LayerKind::Shape(ShapeLayer {
                 style,
-                outline_width: self.size.min_elem() * 3.0 / 270.0,
+                outline_width: self.shape_outline_width(),
             }),
         )
+    }
+
+    /// The width of a new shape's outline, in whole pixels like in the toolbar.
+    pub fn shape_outline_width(&self) -> f32 {
+        (self.size.min_elem() * 3.0 / 270.0).round().max(1.0)
     }
 
     /// The box of a shape that is added with a single click on `center`.

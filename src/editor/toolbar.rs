@@ -3,7 +3,8 @@
 use eframe::egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 
 use super::document::{ImageLayer, TextAlign, TextLayer};
-use super::{CanvasAlign, Editor, LayerId, LayerKind, ShapeKind, ShapeStyle, Tool};
+use super::shape::ShapeLayer;
+use super::{CanvasAlign, Editor, LayerId, LayerKind, ShapeKind, Tool};
 use crate::components::{
     Dropdown, Glyph, IconButton, Side, ValueField, color_button, docked_panel, split_button,
 };
@@ -69,15 +70,7 @@ pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect) {
             LayerKind::Image(image) => align = image_controls(ui, image, &mut layer.rotation),
             LayerKind::Shape(_) => {}
         }
-        ui.add(
-            ValueField::new(
-                Glyph::Icon(Icon::Opacity, 14.0),
-                &mut layer.opacity,
-                0.0..=100.0,
-                "Opacity",
-            )
-            .width(52.0),
-        );
+        opacity_field(ui, &mut layer.opacity);
     });
 
     editor.last_text_align = last_text_align;
@@ -107,35 +100,54 @@ fn bar(ui: &mut Ui, area: Rect, width: f32, id: Option<LayerId>, content: impl F
 /// Shows the controls of the selected shape, or of the next one while nothing is selected.
 /// Returns whether they are shown.
 fn shape_toolbar(editor: &mut Editor, ui: &mut Ui, area: Rect) -> bool {
-    let next = (editor.tool == Tool::Shape).then_some(editor.shape_style);
-    let selected = editor
-        .selected_layer_mut()
-        .map(|layer| (layer.id, &layer.kind));
-    let (id, before) = match (selected, next) {
-        (Some((id, LayerKind::Shape(shape))), _) => (Some(id), shape.style),
-        (None, Some(next)) => (None, next),
+    let Some(document) = &editor.document else {
+        return false;
+    };
+    let selected = editor.selected.and_then(|id| document.layer(id));
+    let next = editor.next_shape;
+    let (id, before, opacity_before) = match selected.map(|layer| (layer, &layer.kind)) {
+        Some((layer, LayerKind::Shape(shape))) => (Some(layer.id), shape.clone(), layer.opacity),
+        None if editor.tool == Tool::Shape => {
+            let outline_width = next.outline_width;
+            let shape = ShapeLayer {
+                style: next.style,
+                outline_width: outline_width.unwrap_or(document.shape_outline_width()),
+            };
+            (None, shape, next.opacity.unwrap_or(100.0))
+        }
         _ => return false,
     };
-    let mut style = before;
-    bar(ui, area, 194.0, id, |ui| {
+    let mut shape = before.clone();
+    let mut opacity = opacity_before;
+    bar(ui, area, 310.0, id, |ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        shape_controls(ui, &mut style);
+        shape_controls(ui, &mut shape);
+        opacity_field(ui, &mut opacity);
     });
-    if style == before {
-        return true;
-    }
+
     // The next shape looks like the one that was changed last.
-    editor.shape_style = style;
+    let next = &mut editor.next_shape;
+    if shape.style != before.style {
+        next.style = shape.style;
+    }
+    if shape.outline_width != before.outline_width {
+        next.outline_width = Some(shape.outline_width);
+    }
+    if opacity != opacity_before {
+        next.opacity = Some(opacity);
+    }
     if let (Some(id), Some(document)) = (id, &mut editor.document) {
-        document.set_shape_kind(id, style.kind);
-        if let Some(LayerKind::Shape(shape)) = document.layer_mut(id).map(|layer| &mut layer.kind) {
-            shape.style = style;
+        document.set_shape_kind(id, shape.style.kind);
+        if let Some(layer) = document.layer_mut(id) {
+            layer.kind = LayerKind::Shape(shape);
+            layer.opacity = opacity;
         }
     }
     true
 }
 
-fn shape_controls(ui: &mut Ui, style: &mut ShapeStyle) {
+fn shape_controls(ui: &mut Ui, shape: &mut ShapeLayer) {
+    let style = &mut shape.style;
     group(ui, |ui| {
         for (kind, icon) in SHAPES {
             let button = IconButton::new(icon, kind.name()).selected(style.kind == kind);
@@ -152,6 +164,12 @@ fn shape_controls(ui: &mut Ui, style: &mut ShapeStyle) {
         color_button(ui, Icon::Fill, &mut style.fill, "Fill color");
         color_button(ui, Icon::Pen, &mut style.outline, "Outline color");
     });
+    ui.add(ValueField::new(
+        Glyph::Letter("W"),
+        &mut shape.outline_width,
+        0.0..=999.0,
+        "Outline width",
+    ));
 }
 
 fn text_controls(
@@ -231,6 +249,11 @@ fn align_controls<T: Copy + PartialEq, const N: usize>(
     }
     *last = chosen.unwrap_or(*last);
     chosen
+}
+
+fn opacity_field(ui: &mut Ui, opacity: &mut f32) {
+    let glyph = Glyph::Icon(Icon::Opacity, 14.0);
+    ui.add(ValueField::new(glyph, opacity, 0.0..=100.0, "Opacity").width(52.0));
 }
 
 fn rotation_field(ui: &mut Ui, rotation: &mut f32) {

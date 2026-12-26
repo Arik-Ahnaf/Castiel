@@ -15,7 +15,7 @@ pub enum ShapeKind {
     Star,
 }
 
-/// What the toolbar changes, which the next shape starts with.
+/// The kind and colors of a shape.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShapeStyle {
     pub kind: ShapeKind,
@@ -31,6 +31,15 @@ impl Default for ShapeStyle {
             outline: Color32::from_rgb(0x3F, 0x38, 0x57),
         }
     }
+}
+
+/// What the next shape starts with: the properties that were changed last.
+#[derive(Clone, Copy, Default)]
+pub struct NextShape {
+    pub style: ShapeStyle,
+    /// `None` fits the size of the canvas.
+    pub outline_width: Option<f32>,
+    pub opacity: Option<f32>,
 }
 
 /// A shape that fills the layer's box. The outline is inside of its edge.

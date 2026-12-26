@@ -304,6 +304,46 @@ fn a_click_adds_a_small_shape_and_the_toolbar_changes_it() {
     assert_eq!(top_shape(&harness).fill, Color32::RED);
 }
 
+/// Types a number in the toolbar's field at `x`, in the design's toolbar for shapes.
+fn type_in_shape_toolbar(harness: &mut AppHarness, x: f32, number: &str) {
+    // The toolbar is 310 wide, in the middle of the window.
+    click(harness, pos2(95.0 + x, 70.0));
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    type_text(harness, number);
+    harness.key_press(Key::Enter);
+    harness.run_steps(4);
+}
+
+#[test]
+fn the_outline_width_and_opacity_of_shapes_can_be_set() {
+    let width_and_opacity = |harness: &AppHarness| {
+        let document = document(harness);
+        let layer = document.layers().last().unwrap();
+        let LayerKind::Shape(shape) = &layer.kind else {
+            panic!("expected a shape");
+        };
+        (shape.outline_width, layer.opacity)
+    };
+    let mut harness = app(true);
+    harness.key_press(Key::S);
+    harness.run();
+    // Before there is a shape, they are for the first one.
+    type_in_shape_toolbar(&mut harness, 230.0, "5");
+    click(&mut harness, on_screen(60.0, 150.0));
+    assert_eq!(width_and_opacity(&harness), (5.0, 100.0));
+
+    type_in_shape_toolbar(&mut harness, 230.0, "0");
+    type_in_shape_toolbar(&mut harness, 285.0, "40");
+    assert_eq!(width_and_opacity(&harness), (0.0, 40.0));
+    undo(&mut harness);
+    assert_eq!(width_and_opacity(&harness), (0.0, 100.0));
+    redo(&mut harness);
+
+    click(&mut harness, on_screen(200.0, 150.0));
+    assert_eq!(layer_count(&harness), 5);
+    assert_eq!(width_and_opacity(&harness), (0.0, 40.0));
+}
+
 #[test]
 fn shift_draws_and_resizes_evenly() {
     let mut harness = app(true);
