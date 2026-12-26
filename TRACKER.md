@@ -183,3 +183,9 @@
 - **Files:** Cargo.toml, Cargo.lock, packaging/linux/PKGBUILD
 - **Verified:** `cargo test`, clippy, and fmt pass on Linux; tests and clippy pass in the workflow on Windows Server 2025, which also installed, updated, and uninstalled the installer. This is the first time that the Windows build of the canvas size, zoom, and text box changes was compiled. All three files, downloaded again from the draft, match the public key in the app.
 - **Limitations:** None of the 1.2.0 files was opened on a real desktop, and an update from 1.1.0 was not tried.
+
+## 2026-12-26 10:12 +06 — Shape tool
+- **What:** Added the shape tool (`S`) with circles, rectangles, triangles, and stars, and the toolbar from the design: shape, colors, outline width, and opacity. Dragging draws a shape, a click adds a small one, and Shift keeps the sides even. The tool stays active, as in the design: it moves and resizes the selected shape and draws everywhere else. The toolbar changes the selected shape, and the next one looks the same. Shapes are drawn as one mesh of rings, so that the outline doesn't show through see-through ones.
+- **Files:** src/editor/shape.rs, src/editor/canvas.rs, src/editor/document.rs, src/editor/toolbar.rs, assets/icons/, tests/screens.rs, AGENTS.md
+- **Verified:** `cargo test`, clippy, and fmt pass on Linux, as does the test that compares the preview with the exported image. The rendered shape tool was compared by eye with the values in the design's autosave, and with the saved file after the outline width and opacity were added there. Not tried with a real mouse; the Windows build is unchecked.
+- **Limitations:** The design's toolbar for shapes has no rotation or alignment, so there are no controls for them.

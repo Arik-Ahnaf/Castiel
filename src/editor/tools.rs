@@ -15,15 +15,16 @@ const GAP: f32 = 2.0;
 const MARGIN: f32 = 10.0;
 
 pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect) {
-    let text_label = if editor.document.is_some() {
-        "Add text (T)"
+    let (text_label, shape_label) = if editor.document.is_some() {
+        ("Add text (T)", "Add shapes (S)")
     } else {
-        "Add an image first"
+        ("Add an image first", "Add an image first")
     };
     let tools = [
         (Tool::Select, Icon::ArrowPointer, "Select and move (V)"),
         (Tool::Resize, Icon::Resize, "Resize (R)"),
         (Tool::Text, Icon::Text, text_label),
+        (Tool::Shape, Icon::Shapes, shape_label),
     ];
 
     // The panel is as high as its tools need.
@@ -44,10 +45,7 @@ pub fn show(editor: &mut Editor, ui: &mut Ui, area: Rect) {
             .bare()
             .selected(editor.tool == tool);
         if ui.put(button, icon_button).clicked() {
-            match tool {
-                Tool::Text => editor.pick_text_tool(),
-                _ => editor.tool = tool,
-            }
+            editor.pick_tool(tool);
         }
         button = button.translate(vec2(0.0, step));
     }

@@ -3,12 +3,12 @@
 use eframe::egui::text::{CCursorRange, LayoutJob};
 use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{
-    Align, Color32, CursorIcon, Frame, Id, Key, Painter, PointerButton, Pos2, Rect, Sense, Shape,
-    Stroke, StrokeKind, TextBuffer, TextEdit, Ui, Vec2, vec2,
+    Align, Color32, CursorIcon, Frame, Id, Key, Painter, PointerButton, Popup, Pos2, Rect, Sense,
+    Shape, Stroke, StrokeKind, TextBuffer, TextEdit, Ui, Vec2, vec2,
 };
 use eframe::emath::Rot2;
 
-use super::document::TextLayer;
+use super::document::{TextLayer, drawn_rect};
 use super::render::{View, horizontal_align, paint_layer, text_box_size};
 use super::{Editor, Layer, LayerId, LayerKind, Tool, layer_menu};
 use crate::fonts::FontChoice;
@@ -19,9 +19,9 @@ use crate::theme::Theme;
 const HANDLE_REACH: f32 = 8.0;
 /// Outside the handle, up to this far from the corner, the pointer rotates.
 const ROTATE_REACH: f32 = 20.0;
-/// How far from a side of a text box the pointer still grabs it.
+/// How far from a side of a shape or text box the pointer still grabs it.
 const SIDE_REACH: f32 = 5.0;
-/// How far the round handle that rotates a text box is above it.
+/// How far the round handle that rotates a shape or text box is above it.
 const ROTATE_HANDLE_GAP: f32 = 22.0;
 const TEXT_CURSOR_SIZE: f32 = 26.0;
 
@@ -40,7 +40,9 @@ enum DragKind {
     Resize {
         corner: usize,
     },
-    /// Moves sides of a text box, see [`Layer::stretch`].
+    /// Draws a new shape.
+    Draw,
+    /// Moves sides of a shape or text box, see [`Layer::stretch`].
     Stretch {
         sides: Vec2,
     },
@@ -142,9 +144,35 @@ fn handle_pointer(
         return;
     };
 
-    if response.drag_started_by(PointerButton::Primary)
-        && let Some(origin) = ui.input(|input| input.pointer.press_origin())
-    {
+    let drawing = editor.tool == Tool::Shape;
+    let canvas = Rect::from_min_size(Pos2::ZERO, document.size);
+    let press = ui.input(|input| input.pointer.press_origin());
+    let press = press.filter(|_| response.drag_started_by(PointerButton::Primary));
+    if drawing {
+        // A click that closes a menu or the color picker adds nothing.
+        let click = response
+            .interact_pointer_pos()
+            .filter(|_| response.clicked() && !Popup::is_any_open(ui.ctx()));
+        if let Some(pointer) = press.or(click) {
+            let start = view.to_canvas(pointer);
+            let kind = grabbed_shape(editor, view, pointer);
+            if kind.is_none() && canvas.contains(start) {
+                let rect = if press.is_some() {
+                    drawn_rect(start, start, false)
+                } else {
+                    document.new_shape_rect(start)
+                };
+                editor.add_shape(rect);
+            }
+            let layer = editor.selected_layer_mut().map(|layer| layer.clone());
+            let kind = kind.or(canvas.contains(start).then_some(DragKind::Draw));
+            if press.is_some()
+                && let (Some(layer), Some(kind)) = (layer, kind)
+            {
+                editor.drag = Some(Drag { kind, layer, start });
+            }
+        }
+    } else if let Some(origin) = press {
         let start = view.to_canvas(origin);
         let selected = editor.selected.and_then(|id| document.layer(id));
         // The handles of the selected layer win over whatever is below them.
@@ -164,7 +192,7 @@ fn handle_pointer(
         editor.select(id);
     }
 
-    if response.clicked() || response.secondary_clicked() {
+    if (response.clicked() && !drawing) || response.secondary_clicked() {
         let hit = response
             .interact_pointer_pos()
             .and_then(|pointer| editor.document.as_ref()?.layer_at(view.to_canvas(pointer)));
@@ -187,7 +215,8 @@ fn handle_pointer(
                 .as_mut()
                 .and_then(|document| document.layer_mut(drag.layer.id)),
         ) {
-            drag.update(layer, view.to_canvas(pointer), |text, width| {
+            let even = ui.input(|input| input.modifiers.shift);
+            drag.update(layer, view.to_canvas(pointer), even, |text, width| {
                 text_box_size(ui.painter(), text, width, fit)
             });
         }
@@ -202,8 +231,15 @@ fn handle_pointer(
 }
 
 impl Drag {
-    /// `needed` is the size of a text when it wraps at a width.
-    fn update(&self, layer: &mut Layer, pointer: Pos2, needed: impl Fn(&TextLayer, f32) -> Vec2) {
+    /// `even` keeps the proportions of a shape. `needed` is the size of a text when it wraps
+    /// at a width.
+    fn update(
+        &self,
+        layer: &mut Layer,
+        pointer: Pos2,
+        even: bool,
+        needed: impl Fn(&TextLayer, f32) -> Vec2,
+    ) {
         *layer = self.layer.clone();
         match self.kind {
             DragKind::Move => layer.rect = layer.rect.translate(pointer - self.start),
@@ -212,7 +248,19 @@ impl Drag {
                 let offset = layer.corners()[corner] - self.start;
                 layer.resize(corner, pointer + offset);
             }
-            DragKind::Stretch { sides } => layer.stretch(sides, pointer - self.start, needed),
+            DragKind::Draw => layer.rect = drawn_rect(self.start, pointer, even),
+            DragKind::Stretch { sides } => {
+                let corner = CORNERS.iter().position(|&corner| corner == sides);
+                if even
+                    && matches!(layer.kind, LayerKind::Shape(_))
+                    && let Some(corner) = corner
+                {
+                    let offset = layer.corners()[corner] - self.start;
+                    layer.resize(corner, pointer + offset);
+                } else {
+                    layer.stretch(sides, pointer - self.start, needed);
+                }
+            }
             DragKind::Rotate => {
                 let center = layer.rect.center();
                 let turned = (pointer - center).angle() - (self.start - center).angle();
@@ -238,7 +286,7 @@ fn handle_at(layer: &Layer, view: View, pointer: Pos2) -> Option<DragKind> {
     if distance <= HANDLE_REACH {
         return Some(corner_drag(layer, corner));
     }
-    if matches!(layer.kind, LayerKind::Text(_)) {
+    if can_stretch(layer) {
         if rotate_handle(layer, view).distance(pointer) <= HANDLE_REACH {
             return Some(DragKind::Rotate);
         }
@@ -253,23 +301,44 @@ fn handle_at(layer: &Layer, view: View, pointer: Pos2) -> Option<DragKind> {
     }
 }
 
+/// The sides that meet at each corner, clockwise from the top left. See [`Layer::stretch`].
+const CORNERS: [Vec2; 4] = [
+    vec2(-1.0, -1.0),
+    vec2(1.0, -1.0),
+    vec2(1.0, 1.0),
+    vec2(-1.0, 1.0),
+];
+
+/// Whether the sides of a layer can be moved on their own. Such a layer also has a handle to
+/// rotate it.
+fn can_stretch(layer: &Layer) -> bool {
+    !matches!(layer.kind, LayerKind::Image(_))
+}
+
+/// What the shape tool does with the selected shape at a point on the screen. Everywhere else,
+/// it draws another one.
+fn grabbed_shape(editor: &Editor, view: View, pointer: Pos2) -> Option<DragKind> {
+    let layer = editor.document.as_ref()?.layer(editor.selected?)?;
+    if !matches!(layer.kind, LayerKind::Shape(_)) || layer.locked || !layer.visible {
+        return None;
+    }
+    handle_at(layer, view, pointer).or_else(|| {
+        let hit = layer.hit(view.to_canvas(pointer));
+        hit.then_some(DragKind::Move)
+    })
+}
+
 /// What dragging a corner of a layer does.
 fn corner_drag(layer: &Layer, corner: usize) -> DragKind {
     match layer.kind {
         LayerKind::Image(_) => DragKind::Resize { corner },
-        LayerKind::Text(_) => DragKind::Stretch {
-            // Clockwise from the top left, like the corners.
-            sides: [
-                vec2(-1.0, -1.0),
-                vec2(1.0, -1.0),
-                vec2(1.0, 1.0),
-                vec2(-1.0, 1.0),
-            ][corner],
+        LayerKind::Text(_) | LayerKind::Shape(_) => DragKind::Stretch {
+            sides: CORNERS[corner],
         },
     }
 }
 
-/// The side of a text box at a point on the canvas, as in [`Layer::stretch`].
+/// The side of a shape or text box at a point on the canvas, as in [`Layer::stretch`].
 fn side_at(layer: &Layer, view: View, point: Pos2) -> Option<Vec2> {
     let from_center = layer.to_local(point) - layer.rect.center();
     // How far the point is outside the box in each direction, on the screen.
@@ -287,7 +356,7 @@ fn side_at(layer: &Layer, view: View, point: Pos2) -> Option<Vec2> {
     }
 }
 
-/// Where the handle that rotates a text box is on the screen.
+/// Where the handle that rotates a shape or text box is on the screen.
 fn rotate_handle(layer: &Layer, view: View) -> Pos2 {
     let [top_left, top_right, ..] = layer.corners();
     let top = view.to_screen(top_left.lerp(top_right, 0.5));
@@ -319,12 +388,19 @@ fn cursor(editor: &Editor, response: &eframe::egui::Response, view: View) -> Opt
     let document = editor.document.as_ref()?;
     let (layer, kind) = if let Some(drag) = &editor.drag {
         (document.layer(drag.layer.id)?, drag.kind)
+    } else if editor.tool == Tool::Shape {
+        let Some(kind) = grabbed_shape(editor, view, pointer) else {
+            let canvas = Rect::from_min_size(Pos2::ZERO, document.size);
+            let draws = canvas.contains(view.to_canvas(pointer));
+            return draws.then_some(CursorIcon::Crosshair);
+        };
+        (document.layer(editor.selected?)?, kind)
     } else {
         let selected = editor.selected.and_then(|id| document.layer(id))?;
         let kind = handle_at(selected, view, pointer).or_else(|| {
             let point = view.to_canvas(pointer);
             selected
-                .contains(point)
+                .hit(point)
                 .then(|| body_drag(editor.tool, selected, point))
         })?;
         (selected, kind)
@@ -334,6 +410,7 @@ fn cursor(editor: &Editor, response: &eframe::egui::Response, view: View) -> Opt
     }
     Some(match kind {
         DragKind::Move => CursorIcon::Move,
+        DragKind::Draw => CursorIcon::Crosshair,
         DragKind::Rotate => CursorIcon::Alias,
         DragKind::Resize { corner } => {
             diagonal_cursor(layer.corners()[corner] - layer.rect.center())
@@ -377,7 +454,7 @@ fn paint_selection(painter: &Painter, layer: &Layer, view: View, typing: bool) {
     if layer.locked {
         return;
     }
-    if matches!(layer.kind, LayerKind::Text(_)) && !typing {
+    if can_stretch(layer) && !typing {
         let handle = rotate_handle(layer, view);
         let top = corners[0].lerp(corners[1], 0.5);
         painter.line_segment([top, handle], stroke);
